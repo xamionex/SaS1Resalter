@@ -1,0 +1,147 @@
+using System;
+using System.IO;
+using System.Reflection;
+using DialogEdit.dialog;
+using HarmonyLib;
+using LootEdit.loot;
+using Microsoft.Xna.Framework;
+using MonsterEdit.monsters;
+using ProjectTower;
+using ProjectTower.gamestate;
+
+namespace SaS1Resalter
+{
+    /// <summary>
+    /// Watches the override folders and reloads the catalogs at the main menu. Reloading during
+    /// gameplay would invalidate inventory catalog indices, so a pending reload waits for the menu.
+    /// </summary>
+    public static class RuntimeReloadPatch
+    {
+        private static FileSystemWatcher _lootWatcher;
+        private static FileSystemWatcher _monsterWatcher;
+        private static FileSystemWatcher _dialogWatcher;
+
+        private static readonly Type GameModeMgrType = AccessTools.TypeByName(
+            "ProjectTower.config.GameModeMgr"
+        );
+        private static readonly FieldInfo CurrentModeField = AccessTools.Field(
+            GameModeMgrType,
+            "currentMode"
+        );
+
+        private static int CurrentMode()
+        {
+            if (CurrentModeField == null) return 1;
+            return (int)CurrentModeField.GetValue(null);
+        }
+
+        public static void Init()
+        {
+            try
+            {
+                var root = Plugin.OverrideRoot;
+                var lootDir = Path.Combine(root, "loot", "data");
+                var monsterDir = Path.Combine(root, "monsters", "data");
+                var dialogDir = Path.Combine(root, "dialog", "data");
+                Directory.CreateDirectory(lootDir);
+                Directory.CreateDirectory(monsterDir);
+                Directory.CreateDirectory(dialogDir);
+                Directory.CreateDirectory(Path.Combine(root, "textures"));
+
+                _lootWatcher = Watch(lootDir, "*.zlx",() => Plugin.PendingLootReload = true);
+                _monsterWatcher = Watch(monsterDir, "*.zox", () => Plugin.PendingMonsterReload = true);
+                _dialogWatcher = Watch(dialogDir, "*.zdx", () => Plugin.PendingDialogReload = true);
+
+                Plugin.Instance.Log.LogInfo("[Reload] Watching " + root + " for catalog changes.");
+            }
+            catch (Exception ex)
+            {
+                Plugin.Instance.Log.LogWarning("[Reload] File watcher setup failed: " + ex.Message);
+            }
+        }
+
+        private static FileSystemWatcher Watch(string directory, string filter, Action changed)
+        {
+            var watcher = new FileSystemWatcher(directory, filter)
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
+                IncludeSubdirectories = true,
+                EnableRaisingEvents = true,
+            };
+            watcher.Changed += (_, __) => changed();
+            watcher.Created += (_, __) => changed();
+            watcher.Deleted += (_, __) => changed();
+            watcher.Renamed += (_, __) => changed();
+            return watcher;
+        }
+
+        [HarmonyPatch(typeof(Game1), "Update", typeof(GameTime))]
+        [HarmonyPostfix]
+        private static void Game1UpdatePostfix()
+        {
+            if (
+                !Plugin.PendingLootReload
+                && !Plugin.PendingMonsterReload
+                && !Plugin.PendingDialogReload
+            )
+                return;
+
+            // Only reload at the main menu. Mid-game catalog edits would change catalog indices
+            // under the player's inventory and save data.
+            if (GameStateManager.gameState != GameStateManager.GAME_STATE_MENU) return;
+
+            if (Plugin.PendingLootReload)
+            {
+                Plugin.PendingLootReload = false;
+                try
+                {
+                    LootCatalog.Init();
+                    LootCatalog.ReadLoot(
+                        CurrentMode() == 0 ? "/classic/loot" : "/enhanced/loot"
+                    );
+                    Plugin.Instance.Log.LogInfo("[Reload] Loot catalog reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Loot reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingMonsterReload)
+            {
+                Plugin.PendingMonsterReload = false;
+                try
+                {
+                    MonsterCatalog.ReadCatalog();
+                    MonsterCatalog.catalog =
+                        CurrentMode() == 0
+                            ? MonsterCatalog.classic
+                            : MonsterCatalog.enhanced;
+                    Plugin.Instance.Log.LogInfo("[Reload] Monster catalog reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Monster reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingDialogReload)
+            {
+                Plugin.PendingDialogReload = false;
+                try
+                {
+                    DialogMgr.ReadMaster();
+                    DialogMgr.dialogList =
+                        CurrentMode() == 0
+                            ? DialogMgr.classicDialog
+                            : DialogMgr.enhancedDialog;
+                    Plugin.Instance.Log.LogInfo("[Reload] Dialog catalog reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Dialog reload failed: " + ex);
+                }
+            }
+        }
+    }
+}
