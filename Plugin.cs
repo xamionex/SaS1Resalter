@@ -1,8 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using BepInEx;
 using BepInEx.NET.Common;
 using HarmonyLib;
+using ProjectTower;
 
 namespace SaS1Resalter
 {
@@ -26,9 +29,40 @@ namespace SaS1Resalter
             RuntimeReloadPatch.Init();
 
             HarmonyInstance.PatchAll();
+            VerifyPatch(typeof(Game1), "Update", "postfix");
 
             Log.LogInfo(PluginInfo.PluginName + " v" + PluginInfo.PluginVersion + " loaded.");
             Log.LogInfo("Override root: " + OverrideRoot);
+        }
+
+        private void VerifyPatch(Type type, string methodName, string kind)
+        {
+            MethodBase method = AccessTools.Method(type, methodName);
+            Patches info = method == null ? null : Harmony.GetPatchInfo(method);
+            int count = 0;
+            if (info != null)
+            {
+                switch (kind)
+                {
+                    case "prefix":
+                        count = info.Prefixes.Count(p => p.owner == HarmonyInstance.Id);
+                        break;
+                    case "postfix":
+                        count = info.Postfixes.Count(p => p.owner == HarmonyInstance.Id);
+                        break;
+                    case "finalizer":
+                        count = info.Finalizers.Count(p => p.owner == HarmonyInstance.Id);
+                        break;
+                    case "transpiler":
+                        count = info.Transpilers.Count(p => p.owner == HarmonyInstance.Id);
+                        break;
+                }
+            }
+
+            if (count > 0)
+                Log.LogInfo("[Resalter] " + type.Name + "." + methodName + " " + kind + " active.");
+            else
+                Log.LogWarning("[Resalter] " + type.Name + "." + methodName + " " + kind + " NOT active.");
         }
 
         public override bool Unload()

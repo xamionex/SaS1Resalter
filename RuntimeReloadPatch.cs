@@ -15,6 +15,7 @@ namespace SaS1Resalter
     /// Watches the override folders and reloads the catalogs at the main menu. Reloading during
     /// gameplay would invalidate inventory catalog indices, so a pending reload waits for the menu.
     /// </summary>
+    [HarmonyPatch]
     public static class RuntimeReloadPatch
     {
         private static FileSystemWatcher _lootWatcher;
