@@ -46,9 +46,11 @@ namespace SaS1Resalter
                 var mtime = File.GetLastWriteTimeUtc(AtlasPath).Ticks;
                 if (_atlas != null && mtime == _lastWrite) return _atlas;
 
-                using (var stream = File.OpenRead(AtlasPath))
+                _atlas = TextureOverridePatch.LoadTextureFromPng(AtlasPath, "[CustomIcon]");
+                if (_atlas == null)
                 {
-                    _atlas = Texture2D.FromStream(SpriteTools.sprite.GraphicsDevice, stream);
+                    Plugin.Instance.Log.LogWarning("[CustomIcon] Failed to load custom atlas.");
+                    return null;
                 }
 
                 _lastWrite = mtime;

@@ -13,12 +13,13 @@ namespace SaS1Resalter
     /// Replaces any texture asset with a PNG override from
     /// BepInEx/config/amione.SaS1Resalter/textures/&lt;name&gt;.png when one exists.
     ///
-    /// The hook is FNA's Texture2DReader.Read, not ContentManager.Load&lt;T&gt;. ContentManager.Load
-    /// is a shared generic method, so patching a closed Texture2D instantiation also intercepts
-    /// Effect loads and breaks the raw .fxb path for Content/fx/main. Texture2DReader only runs
-    /// for texture content, so effects and every other asset type keep their vanilla loader.
-    /// Everything is fail-safe: a missing override, a bad PNG or an unavailable graphics device
-    /// lets the vanilla XNB read run.
+    /// The hook is a postfix on FNA's Texture2DReader.Read, not ContentManager.Load&lt;T&gt;.
+    /// ContentManager.Load is a shared generic method, so patching a closed Texture2D instantiation
+    /// also intercepts Effect loads and breaks the raw .fxb path for Content/fx/main.
+    /// Texture2DReader only runs for texture content, so effects and every other asset type keep
+    /// their vanilla loader. The postfix lets the vanilla reader consume the XNB stream first, then
+    /// replaces the result. Everything is fail-safe: a missing override, a bad PNG or an unavailable
+    /// graphics device keeps the vanilla texture.
     /// </summary>
     [HarmonyPatch]
     public static class TextureOverridePatch
@@ -42,28 +43,28 @@ namespace SaS1Resalter
                 );
         }
 
-        private static bool Prefix(ContentReader reader, ref Texture2D __result)
+        private static void Postfix(ContentReader reader, ref Texture2D __result)
         {
             var assetName = reader == null ? null : reader.AssetName;
 
             try
             {
                 var pngPath = ResolveOverridePath(assetName);
-                if (pngPath == null) return true;
+                if (pngPath == null) return;
 
                 var texture = LoadTextureFromPng(pngPath);
-                if (texture == null) return true;
+                if (texture == null) return;
 
+                var vanilla = __result;
                 __result = texture;
+                vanilla?.Dispose();
                 Plugin.Instance.Log.LogInfo("[TextureOverride] " + assetName + " -> " + pngPath);
-                return false;
             }
             catch (Exception ex)
             {
                 Plugin.Instance.Log.LogWarning(
                     "[TextureOverride] Override failed for '" + assetName + "', using vanilla: " + ex.Message
                 );
-                return true;
             }
         }
 
@@ -81,12 +82,12 @@ namespace SaS1Resalter
             return File.Exists(path) ? path : null;
         }
 
-        private static Texture2D LoadTextureFromPng(string pngPath)
+        internal static Texture2D LoadTextureFromPng(string pngPath, string logTag = "[TextureOverride]")
         {
             var device = SpriteTools.sprite == null ? null : SpriteTools.sprite.GraphicsDevice;
             if (device == null)
             {
-                Plugin.Instance.Log.LogWarning("[TextureOverride] No GraphicsDevice yet, using vanilla.");
+                Plugin.Instance.Log.LogWarning(logTag + " No GraphicsDevice yet, using vanilla.");
                 return null;
             }
 

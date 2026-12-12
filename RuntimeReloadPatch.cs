@@ -94,6 +94,7 @@ namespace SaS1Resalter
             if (Plugin.PendingLootReload)
             {
                 Plugin.PendingLootReload = false;
+                LootCategory[] oldCategory = LootCatalog.category;
                 try
                 {
                     LootCatalog.Init();
@@ -104,6 +105,7 @@ namespace SaS1Resalter
                 }
                 catch (Exception ex)
                 {
+                    LootCatalog.category = oldCategory;
                     Plugin.Instance.Log.LogError("[Reload] Loot reload failed: " + ex);
                 }
             }
@@ -111,6 +113,9 @@ namespace SaS1Resalter
             if (Plugin.PendingMonsterReload)
             {
                 Plugin.PendingMonsterReload = false;
+                MonsterDef[] oldCatalog = MonsterCatalog.catalog;
+                MonsterDef[] oldClassic = MonsterCatalog.classic;
+                MonsterDef[] oldEnhanced = MonsterCatalog.enhanced;
                 try
                 {
                     MonsterCatalog.ReadCatalog();
@@ -122,6 +127,9 @@ namespace SaS1Resalter
                 }
                 catch (Exception ex)
                 {
+                    MonsterCatalog.catalog = oldCatalog;
+                    MonsterCatalog.classic = oldClassic;
+                    MonsterCatalog.enhanced = oldEnhanced;
                     Plugin.Instance.Log.LogError("[Reload] Monster reload failed: " + ex);
                 }
             }
@@ -129,6 +137,9 @@ namespace SaS1Resalter
             if (Plugin.PendingDialogReload)
             {
                 Plugin.PendingDialogReload = false;
+                NPCDialog[] oldDialog = DialogMgr.dialogList;
+                NPCDialog[] oldClassic = DialogMgr.classicDialog;
+                NPCDialog[] oldEnhanced = DialogMgr.enhancedDialog;
                 try
                 {
                     DialogMgr.ReadMaster();
@@ -140,6 +151,9 @@ namespace SaS1Resalter
                 }
                 catch (Exception ex)
                 {
+                    DialogMgr.dialogList = oldDialog;
+                    DialogMgr.classicDialog = oldClassic;
+                    DialogMgr.enhancedDialog = oldEnhanced;
                     Plugin.Instance.Log.LogError("[Reload] Dialog reload failed: " + ex);
                 }
             }
