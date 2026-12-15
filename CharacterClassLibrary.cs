@@ -10,6 +10,7 @@ namespace SaS1Resalter
 {
     internal sealed class CharacterClassOverride
     {
+        public string Key;
         public string[] Titles;
         public string Helm;
         public string Armor;
@@ -21,16 +22,33 @@ namespace SaS1Resalter
         public string[] Rings;
         public int[] StartingSkills;
         public int? StartingLevel;
+
+        public bool HasAnyContent()
+        {
+            return Titles != null
+                || Helm != null
+                || Armor != null
+                || Gloves != null
+                || Boots != null
+                || Loadout != null
+                || Consumables != null
+                || Incantations != null
+                || Rings != null
+                || StartingSkills != null
+                || StartingLevel.HasValue;
+        }
     }
 
     /// <summary>
     /// Loads BepInEx/config/amione.SaS1Resalter/rules/charclass.json and applies the class
-    /// overrides after ClassCatalog.Init. Invalid files keep the previous valid data and log the
-    /// error. Starting skills are limited to the two slots stored in the save.
+    /// overrides and appended custom classes after ClassCatalog.Init. Invalid files keep the
+    /// previous valid data and log the error. Starting skills are limited to the two slots
+    /// stored in the save.
     /// </summary>
     internal static class CharacterClassLibrary
     {
         public const int SchemaVersion = 1;
+        private const int VanillaClassCount = 8;
         private const int TitleCount = 13;
         private const int LoadoutRows = 2;
         private const int LoadoutColumns = 3;
@@ -58,6 +76,8 @@ namespace SaS1Resalter
         private static long _stamp = -1;
         private static Dictionary<int, CharacterClassOverride> _classes =
             new Dictionary<int, CharacterClassOverride>();
+        private static List<CharacterClassOverride> _customs =
+            new List<CharacterClassOverride>();
 
         public static void Configure(string root, Action<string> log)
         {
@@ -67,6 +87,7 @@ namespace SaS1Resalter
             lock (Gate)
             {
                 _classes = new Dictionary<int, CharacterClassOverride>();
+                _customs = new List<CharacterClassOverride>();
             }
         }
 
@@ -74,28 +95,49 @@ namespace SaS1Resalter
         {
             RefreshIfChanged();
             Dictionary<int, CharacterClassOverride> snapshot;
+            List<CharacterClassOverride> customSnapshot;
             lock (Gate)
             {
-                snapshot = _classes;
+                snapshot = new Dictionary<int, CharacterClassOverride>(_classes);
+                customSnapshot = new List<CharacterClassOverride>(_customs);
             }
-            var classes = ClassCatalog.startingClass;
-            if (classes == null || snapshot.Count == 0) return;
+
+            var current = ClassCatalog.startingClass;
+            if (current == null) return;
+            if (current.Length > VanillaClassCount)
+            {
+                Array.Resize(ref current, VanillaClassCount);
+                ClassCatalog.startingClass = current;
+            }
 
             int language = Game1.language;
             if (language < 0 || language >= TitleCount) language = 0;
             foreach (var pair in snapshot)
             {
-                if (pair.Key < 0 || pair.Key >= classes.Length) continue;
-                var item = classes[pair.Key];
-                ApplyOne(ref item, pair.Value, language);
-                classes[pair.Key] = item;
+                if (pair.Key < 0 || pair.Key >= current.Length) continue;
+                var item = current[pair.Key];
+                ApplyOne(ref item, pair.Value, language, false);
+                current[pair.Key] = item;
             }
+
+            if (customSnapshot.Count == 0) return;
+            var combined = new ClassCatalog.PortableClass[VanillaClassCount + customSnapshot.Count];
+            Array.Copy(current, combined, Math.Min(current.Length, VanillaClassCount));
+            for (int i = 0; i < customSnapshot.Count; i++)
+            {
+                combined[VanillaClassCount + i] = BuildCustom(
+                    customSnapshot[i],
+                    language
+                );
+            }
+            ClassCatalog.startingClass = combined;
         }
 
         private static void ApplyOne(
             ref ClassCatalog.PortableClass item,
             CharacterClassOverride def,
-            int language
+            int language,
+            bool custom
         )
         {
             if (def.Titles != null)
@@ -128,6 +170,89 @@ namespace SaS1Resalter
             {
                 item.startingLevel = def.StartingLevel.Value;
             }
+            if (custom && def.Titles == null)
+            {
+                item.name = new StringBuilder(string.IsNullOrEmpty(def.Key) ? "Custom" : def.Key);
+            }
+        }
+
+        private static ClassCatalog.PortableClass BuildCustom(
+            CharacterClassOverride def,
+            int language
+        )
+        {
+            string title = PickTitle(def, language);
+            string helm = def.Helm ?? "";
+            string armor = def.Armor ?? "";
+            string gloves = def.Gloves ?? "";
+            string boots = def.Boots ?? "";
+            string[,] loadout =
+                def.Loadout ?? new string[LoadoutRows, LoadoutColumns];
+            string[] consumables = def.Consumables ?? new string[ConsumableSlots];
+            string[] incantations = def.Incantations ?? new string[IncantationSlots];
+            string[] rings = def.Rings ?? new string[RingSlots];
+            int[] skills = new int[StartingSkillSlots];
+            for (int i = 0; i < StartingSkillSlots; i++)
+            {
+                int id =
+                    def.StartingSkills != null && i < def.StartingSkills.Length
+                        ? def.StartingSkills[i]
+                        : -1;
+                skills[i] = SafeSkillId(id);
+            }
+
+            var item = new ClassCatalog.PortableClass(
+                title,
+                helm,
+                armor,
+                gloves,
+                boots,
+                loadout[0, 0],
+                loadout[0, 1],
+                loadout[0, 2],
+                loadout[1, 0],
+                loadout[1, 1],
+                loadout[1, 2],
+                consumables.Length > 0 ? consumables[0] : "",
+                consumables.Length > 1 ? consumables[1] : "",
+                consumables.Length > 2 ? consumables[2] : "",
+                consumables.Length > 3 ? consumables[3] : "",
+                consumables.Length > 4 ? consumables[4] : "",
+                incantations.Length > 0 ? incantations[0] : "",
+                incantations.Length > 1 ? incantations[1] : "",
+                incantations.Length > 2 ? incantations[2] : "",
+                incantations.Length > 3 ? incantations[3] : "",
+                incantations.Length > 4 ? incantations[4] : "",
+                rings.Length > 0 ? rings[0] : "",
+                rings.Length > 1 ? rings[1] : "",
+                skills[0],
+                skills[1]
+            );
+            item.name = new StringBuilder(title);
+            item.consumable = consumables;
+            item.incantation = incantations;
+            item.ring = rings;
+            item.startingSkill = skills;
+            if (def.StartingLevel.HasValue && def.StartingLevel.Value > 0)
+            {
+                item.startingLevel = def.StartingLevel.Value;
+            }
+            return item;
+        }
+
+        private static string PickTitle(CharacterClassOverride def, int language)
+        {
+            if (def.Titles != null)
+            {
+                if (language >= 0 && language < def.Titles.Length)
+                {
+                    string title = def.Titles[language];
+                    if (!string.IsNullOrEmpty(title)) return title;
+                }
+                if (def.Titles.Length > 0 && !string.IsNullOrEmpty(def.Titles[0]))
+                    return def.Titles[0];
+            }
+            return string.IsNullOrEmpty(def.Key) ? "Custom" : def.Key;
         }
 
         private static int SafeSkillId(int id)
@@ -157,6 +282,7 @@ namespace SaS1Resalter
             try
             {
                 var parsed = new Dictionary<int, CharacterClassOverride>();
+                var parsedCustoms = new List<CharacterClassOverride>();
                 bool hadFile = File.Exists(path);
                 if (hadFile)
                 {
@@ -182,7 +308,21 @@ namespace SaS1Resalter
                                 if (!ClassIndices.TryGetValue(pair.Key, out index)) continue;
                                 var obj = MiniJson.AsObject(pair.Value);
                                 if (obj == null) continue;
-                                parsed[index] = ParseClass(obj);
+                                parsed[index] = ParseClass(obj, pair.Key);
+                            }
+                        }
+                        var customs = MiniJson.AsArray(MiniJson.Field(root, "custom_classes"));
+                        if (customs != null)
+                        {
+                            foreach (var raw in customs)
+                            {
+                                var obj = MiniJson.AsObject(raw);
+                                if (obj == null) continue;
+                                string key = MiniJson.Str(MiniJson.Field(obj, "key")).Trim();
+                                if (string.IsNullOrEmpty(key)) continue;
+                                var def = ParseClass(obj, key);
+                                if (!def.HasAnyContent()) continue;
+                                parsedCustoms.Add(def);
                             }
                         }
                     }
@@ -190,9 +330,16 @@ namespace SaS1Resalter
                 lock (Gate)
                 {
                     _classes = parsed;
+                    _customs = parsedCustoms;
                 }
-                if (_log != null && (hadFile || parsed.Count > 0))
-                    _log("[CharClass] Loaded character class overrides (" + parsed.Count + " classes).");
+                if (_log != null && (hadFile || parsed.Count > 0 || parsedCustoms.Count > 0))
+                    _log(
+                        "[CharClass] Loaded character class overrides ("
+                            + parsed.Count
+                            + " vanilla, "
+                            + parsedCustoms.Count
+                            + " custom)."
+                    );
             }
             catch (Exception ex)
             {
@@ -205,9 +352,12 @@ namespace SaS1Resalter
             }
         }
 
-        private static CharacterClassOverride ParseClass(Dictionary<string, object> obj)
+        private static CharacterClassOverride ParseClass(
+            Dictionary<string, object> obj,
+            string key
+        )
         {
-            var def = new CharacterClassOverride();
+            var def = new CharacterClassOverride { Key = key };
 
             if (obj.ContainsKey("titles"))
             {

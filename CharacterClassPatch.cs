@@ -1,7 +1,5 @@
 using System;
-using System.Text;
 using HarmonyLib;
-using ProjectTower.gamestate;
 using ProjectTower.player;
 
 namespace SaS1Resalter
@@ -20,7 +18,7 @@ namespace SaS1Resalter
             try
             {
                 CharacterClassLibrary.Apply();
-                RefreshMenuNames();
+                CharacterClassMenuPatch.RefreshMenuItems();
             }
             catch (Exception ex)
             {
@@ -30,30 +28,5 @@ namespace SaS1Resalter
             }
         }
 
-        /// <summary>Refresh the class names already cached in SelectClass menu items.</summary>
-        private static void RefreshMenuNames()
-        {
-            var classes = ClassCatalog.startingClass;
-            if (classes == null) return;
-            var players = PlayerMgr.player;
-            if (players == null || players.Length == 0) return;
-            int index = GameStateManager.mainPlayerIdx;
-            var player =
-                index >= 0 && index < players.Length ? players[index] : players[0];
-            var menu = player != null ? player.menuMgr : null;
-            if (menu == null || menu.menuLevel == null || menu.menuLevel.Length <= 4) return;
-            var select = menu.menuLevel[4];
-            if (select == null || select.item == null) return;
-            for (
-                int i = 0;
-                i < select.item.Length && i < classes.Length;
-                i++
-            )
-            {
-                var item = select.item[i];
-                if (item == null || item.str == null || item.str.Length == 0) continue;
-                item.str[0] = new StringBuilder(classes[i].name.ToString());
-            }
-        }
     }
 }
