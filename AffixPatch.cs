@@ -204,24 +204,65 @@ namespace SaS1Resalter
                     + (float)AffixRules.Get(totals, "POTION_BUFF_GOLDEN_STAGGER"));
         }
 
+        [HarmonyPatch(typeof(PlayerStats), "GetDropRate", new Type[] { })]
+        [HarmonyPostfix]
+        private static void GetDropRatePostfix(PlayerStats __instance, ref float __result)
+        {
+            var c = RulesAccess.PlayerCharacter(RulesAccess.PlayerStatsPlayer(__instance));
+            var totals = AffixValues.For(c);
+            if (totals.Count == 0) return;
+            double add = AffixRules.Get(totals, "ADD_MORE_ITEMS");
+            if (add != 0.0) __result += (float)add;
+        }
+
+        [HarmonyPatch(typeof(CharStatsAttackVals), nameof(CharStatsAttackVals.GetDefaultAttackVal))]
+        [HarmonyPostfix]
+        private static void ChargeAffixPostfix(
+            CharStatsAttackVals __instance,
+            Player p,
+            Particle particle,
+            int type,
+            float elementalRingFac,
+            ref float __result
+        )
+        {
+            var c = RulesAccess.AttackValsCharacter(__instance);
+            if (c == null || c.playerIdx < 0 || c.script == null) return;
+            float charge = c.script.chargeVal;
+            if (charge <= 0.1f) return;
+            var totals = AffixValues.For(c);
+            if (totals.Count == 0) return;
+            double bonus = AffixRules.Get(totals, "MULT_CHARGEUP_ATK_DAM");
+            if (bonus != 0.0) __result *= 1f + (float)bonus * charge;
+        }
+
+        [HarmonyPatch(typeof(CharStatsAttackVals), "GetMagicAtkVal")]
+        [HarmonyPostfix]
+        private static void GetMagicAtkValPostfix(CharStatsAttackVals __instance, ref float __result)
+        {
+            var c = RulesAccess.AttackValsCharacter(__instance);
+            if (c == null || c.playerIdx < 0) return;
+            var totals = AffixValues.For(c);
+            if (totals.Count == 0) return;
+            double mult = AffixRules.Get(totals, "MULT_MAGIC_DAM");
+            if (mult != 0.0) __result *= 1f + (float)mult;
+        }
+
         [HarmonyPatch(typeof(ProjectTower.hit.HitDamage), nameof(ProjectTower.hit.HitDamage.Damage))]
         [HarmonyPostfix]
         private static void HitDamagePostfix(Character c, Particle p, bool block)
         {
             if (c == null || c.playerIdx > -1 || p == null || p.owner < 0) return;
-            if (
-                p.type != 5
-                && p.type != 11
-                && p.type != 117
-                && p.type != 126
-            )
-                return;
+            bool weapon = p.type == 5 || p.type == 11 || p.type == 117 || p.type == 126;
             var characters = ProjectTower.character.CharMgr.character;
             if (characters == null || p.owner >= characters.Length) return;
             var attacker = characters[p.owner];
             if (attacker == null || attacker.playerIdx < 0) return;
             var totals = AffixValues.For(attacker);
             if (totals.Count == 0) return;
+            var owner = attacker.GetPlayer();
+            if (owner == null || owner.stats == null) return;
+            string suffix = weapon ? "_ATK" : "_SPELL";
             float hitTotal = 0f;
             var hVal = ProjectTower.hit.HitManager.hVal;
             if (hVal != null)
@@ -229,17 +270,16 @@ namespace SaS1Resalter
                 for (int i = 0; i < hVal.Length; i++)
                     if (hVal[i] > 0f) hitTotal += hVal[i];
             }
-            var owner = attacker.GetPlayer();
-            if (owner == null || owner.stats == null) return;
             float hpGain =
-                (float)AffixRules.Get(totals, "ADD_HP_HIT_ATK")
-                + (float)AffixRules.Get(totals, "ADD_HP_HIT_PERCENT_ATK") * hitTotal;
+                (float)AffixRules.Get(totals, "ADD_HP_HIT" + suffix)
+                + (float)AffixRules.Get(totals, "ADD_HP_HIT_PERCENT" + suffix) * hitTotal;
             float mpGain =
-                (float)AffixRules.Get(totals, "ADD_MP_HIT_ATK")
-                + (float)AffixRules.Get(totals, "ADD_MP_HIT_PERCENT_ATK") * hitTotal;
+                (float)AffixRules.Get(totals, "ADD_MP_HIT" + suffix)
+                + (float)AffixRules.Get(totals, "ADD_MP_HIT_PERCENT" + suffix) * hitTotal;
             float spGain =
-                (float)AffixRules.Get(totals, "ADD_SP_HIT_ATK")
-                + (float)AffixRules.Get(totals, "ADD_SP_HIT_PERCENT_ATK") * hitTotal;
+                (float)AffixRules.Get(totals, "ADD_SP_HIT" + suffix)
+                + (float)AffixRules.Get(totals, "ADD_SP_HIT_PERCENT" + suffix) * hitTotal;
+            float saltGain = (float)AffixRules.Get(totals, "ADD_SALT_HIT" + suffix);
             if (hpGain > 0f)
             {
                 float maxHp = RulesAccess.GetHP(owner.stats);
@@ -254,6 +294,25 @@ namespace SaS1Resalter
             {
                 float maxSp = RulesAccess.GetSP(owner.stats);
                 attacker.stamina = Math.Min(maxSp, attacker.stamina + spGain);
+            }
+            if (saltGain >= 1f) RulesAccess.AddSalt(owner, (int)Math.Round(saltGain));
+            double selfPoison = AffixRules.Get(totals, "ADD_PLAYER_POISON_HIT" + suffix);
+            if (selfPoison > 0.0)
+                RulesAccess.SetBuff(attacker, 4, (float)selfPoison, (float)selfPoison);
+            double poisonBuildup = AffixRules.Get(totals, "ADD_POISON_BUILDUP_HIT");
+            if (poisonBuildup > 0.0)
+                RulesAccess.SetBuff(c, 4, (float)poisonBuildup * 2f, (float)poisonBuildup);
+            double balance = AffixRules.Get(totals, "ADD_ELEM_BAL_HIT" + suffix);
+            if (balance != 0.0) RulesAccess.AddMagBalance(c, (float)balance);
+            double reset = AffixRules.Get(totals, "ON_ELEM_BAL_RESET_HIT" + suffix);
+            if (reset > 0.0 && c.buffs != null) c.buffs.magBalance = 0f;
+            double projectileChance = AffixRules.Get(totals, "CHANCE_CREATE_PROJECTILE_HIT" + suffix);
+            if (projectileChance > 0.0)
+            {
+                float chance = projectileChance > 1.0 ? (float)(projectileChance / 100.0) : (float)projectileChance;
+                string property = AffixLibrary.Property(attacker, "CHANCE_CREATE_PROJECTILE_HIT" + suffix);
+                if (!string.IsNullOrEmpty(property) && RulesAccess.RandChance(chance))
+                    AffixEffects.SpawnEffect(attacker, c.loc, property);
             }
         }
     }

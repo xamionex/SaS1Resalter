@@ -394,6 +394,19 @@ namespace SaS1Resalter
                 && globals.Has("staggerMonsterRules", "Stagger_EnemyKnockbackRatio")
             )
                 ratio *= globals.Number("staggerMonsterRules", "Stagger_EnemyKnockbackRatio", 1f);
+            if (c.playerIdx > -1)
+            {
+                var totals = AffixValues.For(c);
+                if (totals.Count > 0)
+                {
+                    double recoveryKnockback = AffixRules.Get(
+                        totals,
+                        "MULT_STAGGER_KNOCKBACK_GETHIT"
+                    );
+                    if (recoveryKnockback != 0.0)
+                        ratio *= Math.Max(0f, 1f - (float)recoveryKnockback);
+                }
+            }
             if (Math.Abs(ratio - 1f) > 0.0001f) c.traj.X *= ratio;
         }
 

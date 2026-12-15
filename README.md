@@ -78,12 +78,17 @@ If an override is missing, the original game file is used. Game files are never 
 - Affix runtime: `AffixRules.cs` evaluates affix value expressions with `ValueExpr.cs` and
   stacks item, skill and char affixes with the charsheet multiplicative flags.
   `AffixLibrary.cs` collects affixes from `item_ext.json`, `skilltree_ext.json` and
-  `charactersheet.json` charAffixes, and `AffixPatch.cs` hooks stats, HP/MP/SP pools, run
-  speed, defense types, physical attack damage, stagger attack and on-hit HP/MP/SP attack
-  triggers. Items without item_ext affixes stay on the vanilla flag/special path with no
-  double application. Pending hook families: regen and leech, on-hit salt/poison/projectile,
-  on-block/kill/parry/get-hit triggers, buffs and potions, weapon arts and charge affixes,
-  spell damage and cost affixes, drop/gold/salt and fall damage affixes.
+  `charactersheet.json` charAffixes, and `AffixPatch.cs`/`AffixExtraPatch.cs` hook stats,
+  HP/MP/SP pools and regen, run speed, defense types, physical and magic attack damage,
+  stagger attack and knockback, on-hit HP/MP/SP/salt/poison/projectile/elemental balance
+  attack and spell triggers, block/parry/get-hit/kill triggers, parry duration, thorns,
+  potion and buff affixes on item use, charge damage and stamina cost, global stamina cost,
+  spell focus cost, item find, gold, salt and fall damage reduction. Items without item_ext
+  affixes stay on the vanilla flag/special path with no double application. Pending hook
+  details: projectile property resolution falls back to built-in action effects, enchant
+  buff ids use the vanilla 8-13 slots as an assumption, and the remaining unbounded affixes
+  such as attack speed, reach, crits, charge animation/release, stagger recovery and
+  ON_FALL_NO_DEATH still have no dedicated hooks.
 - Action effects: `ActionEffectLibrary.cs` reads `action_effect` from `spell_defs.json` and
   `fields.actionEffect` from `item_ext.json` and maps built-in names (LitBolt, LitBoltSingle,
   LitArc, FlashFire, FireBall, DarkCoil, DarkCoilSingle, DarkSwarm, DarkSwarmSingle,

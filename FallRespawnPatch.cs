@@ -16,19 +16,46 @@ namespace SaS1Resalter
     [HarmonyPatch]
     public static class FallDamagePatch
     {
+        [ThreadStatic]
+        private static ProjectTower.character.Character _landing;
+
+        private static float Scale(float value)
+        {
+            if (_landing == null) return value;
+            var totals = AffixValues.For(_landing);
+            if (totals.Count == 0) return value;
+            double reduction = AffixRules.Get(totals, "MULT_FALL_DAMAGE_REDUCT");
+            if (reduction == 0.0) return value;
+            return value * Math.Max(0f, 1f - (float)reduction);
+        }
+
         private static float Pain()
         {
-            return RulesLibrary.CharacterSheet.Number("fallDamage", "fall_Pain", 0.25f);
+            return Scale(RulesLibrary.CharacterSheet.Number("fallDamage", "fall_Pain", 0.25f));
         }
 
         private static float LedgePain()
         {
-            return RulesLibrary.CharacterSheet.Number("fallDamage", "fall_LedgePain", 0.49f);
+            return Scale(RulesLibrary.CharacterSheet.Number("fallDamage", "fall_LedgePain", 0.49f));
         }
 
         private static float GreaterPain()
         {
-            return RulesLibrary.CharacterSheet.Number("fallDamage", "fall_GreaterPain", 0.49f);
+            return Scale(RulesLibrary.CharacterSheet.Number("fallDamage", "fall_GreaterPain", 0.49f));
+        }
+
+        [HarmonyPatch(typeof(CharMovement), nameof(CharMovement.Land))]
+        [HarmonyPrefix]
+        private static void LandPrefix(CharMovement __instance)
+        {
+            _landing = RulesAccess.MovementCharacter(__instance);
+        }
+
+        [HarmonyPatch(typeof(CharMovement), nameof(CharMovement.Land))]
+        [HarmonyPostfix]
+        private static void LandPostfix()
+        {
+            _landing = null;
         }
 
         private static MethodInfo M(string name)

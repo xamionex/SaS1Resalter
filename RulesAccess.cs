@@ -66,6 +66,36 @@ namespace SaS1Resalter
             AccessTools.FieldRefAccess<CharUpdate, Character>("c");
         public static readonly AccessTools.FieldRef<CharStatsAttackVals, Character> AttackValsCharacter =
             AccessTools.FieldRefAccess<CharStatsAttackVals, Character>("c");
+        public static readonly AccessTools.FieldRef<CharUpdateDeath, Character> DeathCharacter =
+            AccessTools.FieldRefAccess<CharUpdateDeath, Character>("c");
+        public static readonly AccessTools.FieldRef<CharMovement, Character> MovementCharacter =
+            AccessTools.FieldRefAccess<CharMovement, Character>("c");
+
+        private static readonly MethodInfo SetBuffMethod = AccessTools.Method(
+            typeof(CharBuffs),
+            "SetBuff",
+            new[] { typeof(int), typeof(float), typeof(float) }
+        );
+        private static readonly MethodInfo CleanseDebuffMethod = AccessTools.Method(
+            typeof(CharBuffs),
+            "CleanseDebuff",
+            new[] { typeof(int) }
+        );
+        private static readonly MethodInfo CleanseMethod = AccessTools.Method(
+            typeof(CharBuffs),
+            "Cleanse",
+            new[] { typeof(bool) }
+        );
+        private static readonly MethodInfo AddSaltMethod = AccessTools.Method(
+            typeof(Player),
+            "AddSalt",
+            new[] { typeof(int), typeof(float) }
+        );
+        private static readonly MethodInfo AddMagBalanceMethod = AccessTools.Method(
+            typeof(CharBuffs),
+            "AddMagBalance",
+            new[] { typeof(float), typeof(bool) }
+        );
 
         public static Player MainPlayer()
         {
@@ -211,6 +241,79 @@ namespace SaS1Resalter
             {
                 return false;
             }
+        }
+
+        public static void SetBuff(Character c, int stat, float value, float buildAdd)
+        {
+            if (c == null || c.buffs == null || SetBuffMethod == null) return;
+            try
+            {
+                SetBuffMethod.Invoke(c.buffs, new object[] { stat, value, buildAdd });
+            }
+            catch
+            {
+            }
+        }
+
+        public static void CleanseDebuff(Character c, int debuff)
+        {
+            if (c == null || c.buffs == null || CleanseDebuffMethod == null) return;
+            try
+            {
+                CleanseDebuffMethod.Invoke(c.buffs, new object[] { debuff });
+            }
+            catch
+            {
+            }
+        }
+
+        public static void Cleanse(Character c, bool sanctuary)
+        {
+            if (c == null || c.buffs == null || CleanseMethod == null) return;
+            try
+            {
+                CleanseMethod.Invoke(c.buffs, new object[] { sanctuary });
+            }
+            catch
+            {
+            }
+        }
+
+        public static void AddSalt(Player p, int amount)
+        {
+            if (p == null || amount == 0) return;
+            if (AddSaltMethod == null)
+            {
+                p.salt += amount;
+                return;
+            }
+            try
+            {
+                AddSaltMethod.Invoke(p, new object[] { amount, 1f });
+            }
+            catch
+            {
+                p.salt += amount;
+            }
+        }
+
+        public static void AddMagBalance(Character c, float value)
+        {
+            if (c == null || c.buffs == null || value == 0f) return;
+            if (AddMagBalanceMethod != null)
+            {
+                try
+                {
+                    AddMagBalanceMethod.Invoke(c.buffs, new object[] { value, false });
+                    return;
+                }
+                catch
+                {
+                }
+            }
+            c.buffs.magBalance += value;
+            if (c.buffs.magBalance > 10f) c.buffs.magBalance = 10f;
+            if (c.buffs.magBalance < -10f) c.buffs.magBalance = -10f;
         }
     }
 }

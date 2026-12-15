@@ -233,6 +233,7 @@ namespace SaS1Resalter
             if (c == null || lDef == null) return true;
             SpellScriptDef script = ActionEffectLibrary.GetItemScript(lDef.name);
             if (script == null) return true;
+            AffixEffects.ApplyPotionAffixes(c, lDef.name);
             try
             {
                 var host = new SaS1SpellHost(c, c.loc, default(Vector2), -1);

@@ -32,6 +32,7 @@ namespace SaS1Resalter
             public int Signature;
             public int Generation;
             public Dictionary<string, double> Totals;
+            public Dictionary<string, string> Properties;
         }
 
         private static readonly Dictionary<int, CachedTotals> Cache = new Dictionary<int, CachedTotals>();
@@ -99,6 +100,10 @@ namespace SaS1Resalter
                 { AffixRules.GroupBuff, sheet.Bool("scalingRules", "BuffAffixBonusesAreMultiplicative", false) },
             };
             var totals = AffixRules.Stack(sources, context, multiplicative, _log);
+            var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+            CollectProperties(properties, itemRows);
+            CollectProperties(properties, skillRows);
+            CollectProperties(properties, charRows);
             lock (Gate)
             {
                 if (Cache.Count > 256) Cache.Clear();
@@ -107,9 +112,55 @@ namespace SaS1Resalter
                     Signature = signature,
                     Generation = _generation,
                     Totals = totals,
+                    Properties = properties,
                 };
             }
             return totals;
+        }
+
+        private static void CollectProperties(Dictionary<string, string> map, List<AffixRow> rows)
+        {
+            foreach (var row in rows)
+            {
+                if (row == null || string.IsNullOrEmpty(row.Eid)) continue;
+                string property = row.Property;
+                if (string.IsNullOrWhiteSpace(property) || property == "0") continue;
+                string key = row.Eid.Trim().ToUpperInvariant();
+                if (!map.ContainsKey(key)) map[key] = property;
+            }
+        }
+
+        public static string Property(Character c, string eid)
+        {
+            if (c == null || string.IsNullOrEmpty(eid)) return null;
+            Totals(c);
+            lock (Gate)
+            {
+                CachedTotals cached;
+                if (!Cache.TryGetValue(c.ID, out cached) || cached.Properties == null) return null;
+                string property;
+                return cached.Properties.TryGetValue(eid.Trim().ToUpperInvariant(), out property)
+                    ? property
+                    : null;
+            }
+        }
+
+        public static Dictionary<string, double> ItemTotals(string itemName, Character c)
+        {
+            if (string.IsNullOrEmpty(itemName)) return Empty;
+            RefreshItemAffixes();
+            List<AffixRow> rows;
+            lock (Gate)
+            {
+                if (!_itemAffixes.TryGetValue(itemName, out rows) || rows == null || rows.Count == 0)
+                    return Empty;
+            }
+            var player = c != null ? c.GetPlayer() : null;
+            var context = BuildContext(c, player);
+            var source = new AffixSource { Group = AffixRules.GroupItem, Origin = itemName };
+            source.Rows.AddRange(rows);
+            var multiplicative = new Dictionary<string, bool>(StringComparer.Ordinal);
+            return AffixRules.Stack(new[] { source }, context, multiplicative, _log);
         }
 
         private static int BuildSignature(

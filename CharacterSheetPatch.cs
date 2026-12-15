@@ -776,8 +776,27 @@ namespace SaS1Resalter
 
         [HarmonyPatch(typeof(CharUpdate), "BurnStamina")]
         [HarmonyPrefix]
-        private static bool BurnStaminaPrefix(CharUpdate __instance, float staminaBurn, float staminaHold)
+        private static bool BurnStaminaPrefix(
+            CharUpdate __instance,
+            ref float staminaBurn,
+            float staminaHold
+        )
         {
+            var c = RulesAccess.CharUpdateCharacter(__instance);
+            if (c != null)
+            {
+                var totals = AffixValues.For(c);
+                if (totals.Count > 0)
+                {
+                    float mult = 1f;
+                    double dim = AffixRules.Get(totals, "DIM_GLOBAL_STAM_COST");
+                    if (dim != 0.0) mult *= Math.Max(0f, 1f + (float)dim);
+                    double chargeCost = AffixRules.Get(totals, "MULT_CHARGEUP_ATK_STAM_COST");
+                    if (chargeCost != 0.0 && c.script != null && c.script.chargeVal > 0.1f)
+                        mult *= Math.Max(0f, 1f + (float)chargeCost);
+                    if (Math.Abs(mult - 1f) > 0.0001f) staminaBurn *= mult;
+                }
+            }
             var sheet = RulesLibrary.CharacterSheet;
             if (sheet.IsEmpty) return true;
             if (
@@ -786,7 +805,6 @@ namespace SaS1Resalter
                 && !sheet.Has("stamina", "StaminaCanGoNegative")
             )
                 return true;
-            var c = RulesAccess.CharUpdateCharacter(__instance);
             if (c == null) return true;
             if (c.stamina > __instance.gSP) __instance.gSP = c.stamina;
             float maxSp = c.stats.GetMaxSP();
