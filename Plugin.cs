@@ -23,6 +23,9 @@ namespace SaS1Resalter
         internal static bool PendingCreedReload;
         internal static bool PendingLetterScalingReload;
         internal static bool PendingLootUpgradesReload;
+        internal static bool PendingCharacterSheetReload;
+        internal static bool PendingGlobalsReload;
+        internal static bool PendingHitTableReload;
 
         public override void Load()
         {
@@ -31,6 +34,7 @@ namespace SaS1Resalter
             Directory.CreateDirectory(OverrideRoot);
 
             SidecarConfigLoader.Configure(OverrideRoot, msg => Instance.Log.LogWarning(msg));
+            RulesLibrary.Configure(OverrideRoot, msg => Instance.Log.LogWarning(msg));
             LetterScalingLibrary.Reload();
             LootUpgradesLibrary.Reload();
             UpgradeRules.Init();
@@ -39,6 +43,8 @@ namespace SaS1Resalter
             SpellAssetLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             SkillTreeExtLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             CharacterClassLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
+            ActionEffectLibrary.Configure(OverrideRoot, msg => Instance.Log.LogWarning(msg));
+            AffixLibrary.Configure(OverrideRoot, msg => Instance.Log.LogWarning(msg));
 
             HarmonyInstance.PatchAll();
             VerifyPatch(typeof(Game1), "Update", "postfix");

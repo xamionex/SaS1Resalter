@@ -1,0 +1,52 @@
+{
+  "cases": [
+    {
+      "name": "additive rows in one group sum",
+      "sources": [
+        { "group": "item", "rows": [ { "eid": "ADD_STRENGTH", "value": "2" }, { "eid": "ADD_STRENGTH", "value": "3" } ] }
+      ],
+      "expected": { "ADD_STRENGTH": 5.0 }
+    },
+    {
+      "name": "multiplicative group compounds rows",
+      "sources": [
+        { "group": "skill", "rows": [ { "eid": "MULT_ALL_TYPE_ATK", "value": "0.1" }, { "eid": "MULT_ALL_TYPE_ATK", "value": "0.2" } ] }
+      ],
+      "multiplicative": { "skill": true },
+      "expected": { "MULT_ALL_TYPE_ATK": 0.32000000000000006 }
+    },
+    {
+      "name": "additive group then multiplicative group",
+      "sources": [
+        { "group": "item", "rows": [ { "eid": "MULT_ALL_TYPE_ATK", "value": "0.1" } ] },
+        { "group": "skill", "rows": [ { "eid": "MULT_ALL_TYPE_ATK", "value": "0.1" } ] }
+      ],
+      "multiplicative": { "skill": true },
+      "expected": { "MULT_ALL_TYPE_ATK": 0.21 }
+    },
+    {
+      "name": "additive groups sum",
+      "sources": [
+        { "group": "char", "rows": [ { "eid": "ADD_MAX_HP", "value": "5" } ] },
+        { "group": "item", "rows": [ { "eid": "ADD_MAX_HP", "value": "7" } ] }
+      ],
+      "multiplicative": { "char": false },
+      "expected": { "ADD_MAX_HP": 12.0 }
+    },
+    {
+      "name": "value expression uses keywords",
+      "sources": [
+        { "group": "item", "rows": [ { "eid": "ADD_MAX_HP", "value": "lvl * 2 + str / 2" } ] }
+      ],
+      "context": { "lvl": 10, "str": 8 },
+      "expected": { "ADD_MAX_HP": 24.0 }
+    },
+    {
+      "name": "none and invalid expressions are ignored",
+      "sources": [
+        { "group": "item", "rows": [ { "eid": "NONE", "value": "10" }, { "eid": "ADD_MAX_HP", "value": "unknown_keyword + 1" }, { "eid": "ADD_MAX_HP", "value": "4" } ] }
+      ],
+      "expected": { "ADD_MAX_HP": 4.0 }
+    }
+  ]
+}

@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace SaS1Resalter.RulesVectors
+{
+    internal static class Program
+    {
+        private static int Main(string[] args)
+        {
+            if (args.Length < 1)
+            {
+                Console.Error.WriteLine("usage: RulesVectors <affix_vectors.json>");
+                return 2;
+            }
+            int failures = 0;
+            try
+            {
+                failures += RunAffixVectors(args[0]);
+                failures += RunRulesLibraryChecks();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("error: " + ex);
+                return 2;
+            }
+            if (failures == 0) Console.WriteLine("RulesVectors: all checks passed");
+            return failures == 0 ? 0 : 1;
+        }
+
+        private static int RunAffixVectors(string path)
+        {
+            var root = MiniJson.AsObject(MiniJson.Parse(File.ReadAllText(path)));
+            var cases = MiniJson.AsArray(MiniJson.Field(root, "cases"));
+            if (cases == null)
+            {
+                Console.Error.WriteLine("fixture has no cases");
+                return 1;
+            }
+            int failed = 0;
+            foreach (var caseValue in cases)
+            {
+                var caseObj = MiniJson.AsObject(caseValue);
+                string name = MiniJson.Str(MiniJson.Field(caseObj, "name"), "case");
+                var context = new Dictionary<string, double>();
+                var contextObj = MiniJson.AsObject(MiniJson.Field(caseObj, "context"));
+                if (contextObj != null)
+                    foreach (var pair in contextObj) context[pair.Key] = MiniJson.Num(pair.Value);
+                var multiplicative = new Dictionary<string, bool>();
+                var multObj = MiniJson.AsObject(MiniJson.Field(caseObj, "multiplicative"));
+                if (multObj != null)
+                    foreach (var pair in multObj) multiplicative[pair.Key] = MiniJson.Bool(pair.Value);
+                var sources = new List<AffixSource>();
+                var sourceList = MiniJson.AsArray(MiniJson.Field(caseObj, "sources"));
+                if (sourceList != null)
+                {
+                    foreach (var sourceValue in sourceList)
+                    {
+                        var sourceObj = MiniJson.AsObject(sourceValue);
+                        var source = new AffixSource
+                        {
+                            Group = MiniJson.Str(MiniJson.Field(sourceObj, "group"), "item"),
+                        };
+                        var rows = MiniJson.AsArray(MiniJson.Field(sourceObj, "rows"));
+                        if (rows != null)
+                        {
+                            foreach (var rowValue in rows)
+                            {
+                                var rowObj = MiniJson.AsObject(rowValue);
+                                source.Rows.Add(new AffixRow
+                                {
+                                    Eid = MiniJson.Str(MiniJson.Field(rowObj, "eid")),
+                                    Value = MiniJson.Str(MiniJson.Field(rowObj, "value"), "0"),
+                                });
+                            }
+                        }
+                        sources.Add(source);
+                    }
+                }
+                var totals = AffixRules.Stack(sources, context, multiplicative, _ => { });
+                var expected = MiniJson.AsObject(MiniJson.Field(caseObj, "expected"));
+                bool ok = true;
+                if (expected != null)
+                {
+                    foreach (var pair in expected)
+                    {
+                        double actual = AffixRules.Get(totals, pair.Key);
+                        double wanted = MiniJson.Num(pair.Value);
+                        if (Math.Abs(actual - wanted) > 0.0001)
+                        {
+                            Console.Error.WriteLine(
+                                "FAIL " + name + ": " + pair.Key + " expected " + wanted + " got " + actual
+                            );
+                            ok = false;
+                        }
+                    }
+                    foreach (var pair in totals)
+                    {
+                        if (!expected.ContainsKey(pair.Key) && Math.Abs(pair.Value) > 0.0001)
+                        {
+                            Console.Error.WriteLine("FAIL " + name + ": unexpected key " + pair.Key);
+                            ok = false;
+                        }
+                    }
+                }
+                if (!ok) failed++;
+            }
+            Console.WriteLine("AffixRules vectors: " + (cases.Count - failed) + "/" + cases.Count + " passed");
+            return failed;
+        }
+
+        private static int RunRulesLibraryChecks()
+        {
+            int failures = 0;
+            var table = HitTableRules.Default;
+            Check(ref failures, table.Row(0) != null, "default hit row 0 exists");
+            Check(ref failures, Math.Abs(table.DamagePercent(40) - 150f) < 0.001f, "strong sword damage 150");
+            Check(ref failures, Math.Abs(table.StaggerAdd(40) - 30f) < 0.001f, "strong sword stagger 30");
+            Check(ref failures, table.NameOf(230) == "TRIGGER_DAGGER_SPIN", "trigger 230 name");
+            int id;
+            Check(ref failures, table.TryGetId("TRIGGER_SLASH_LIGHT", out id) && id == 0, "trigger lookup");
+
+            var overridden = new HitTableRules();
+            var triggers = new Dictionary<string, object>
+            {
+                {
+                    "TRIGGER_SLASH_LIGHT",
+                    new Dictionary<string, object>
+                    {
+                        { "damage_percent", 150.0 },
+                        { "stagger_add", 20.0 },
+                        { "stamina_cost", 15.0 },
+                        { "stamina_cost_one_hand", 12.0 },
+                        { "stamina_regen_freeze", 1.5 },
+                    }
+                },
+                {
+                    "TRIGGER_SLASH_UPPER",
+                    new Dictionary<string, object>
+                    {
+                        { "stamina_cost", 5.0 },
+                        { "stamina_cost_one_hand", 5.0 },
+                    }
+                },
+            };
+            var warnings = new List<string>();
+            overridden.ApplyOverrides(triggers, warnings.Add);
+            Check(ref failures, overridden.HasOverrides, "overrides active");
+            Check(ref failures, Math.Abs(overridden.DamageScale(0) - 1.5f) < 0.001f, "damage scale 1.5");
+            Check(ref failures, Math.Abs(overridden.StaggerScale(0) - 2f) < 0.001f, "stagger scale 2");
+            Check(ref failures, Math.Abs(overridden.Freeze(0, 1f) - 1.5f) < 0.001f, "freeze scale");
+            float cost = overridden.StaminaBurn(0, false, 10f);
+            Check(ref failures, Math.Abs(cost - 15f) < 0.001f, "stamina two hand");
+            float oneHand = overridden.StaminaBurn(0, true, 10f);
+            Check(ref failures, Math.Abs(oneHand - 12f) < 0.001f, "stamina one hand");
+            float enabled = overridden.StaminaBurn(3, false, -1f);
+            Check(ref failures, Math.Abs(enabled - 5f) < 0.001f, "vanilla free trigger enabled");
+            var disabledTriggers = new Dictionary<string, object>
+            {
+                {
+                    "TRIGGER_SLASH_LIGHT",
+                    new Dictionary<string, object> { { "stamina_cost", -1.0 }, { "stamina_cost_one_hand", -1.0 } }
+                }
+            };
+            var disabled = new HitTableRules();
+            disabled.ApplyOverrides(disabledTriggers, null);
+            Check(ref failures, disabled.StaminaBurn(0, false, 10f) == 0f, "disabled stamina cost");
+
+            string dir = Path.Combine(Path.GetTempPath(), "rulesvectors-" + Environment.ProcessId);
+            try
+            {
+                var rulesDir = Path.Combine(dir, "rules");
+                Directory.CreateDirectory(rulesDir);
+                File.WriteAllText(
+                    Path.Combine(rulesDir, "charactersheet.json"),
+                    "{\"schema_version\":1,\"groups\":{\"charStats\":{\"health\":125.0},\"scalingRules\":{\"CustomDualStatsOn\":true,\"Stats_TriWeaponSoftcap\":24.0},\"deathRespawn\":{\"Respawn_StartingLocation\":{\"X\":10.0,\"Y\":20.0}},\"charAffixes\":[{\"eid\":\"ADD_MAX_HP\",\"value\":\"7\",\"duration\":\"0\",\"property\":\"0\"}],\"formulas\":{\"CharFocusPool_Formula\":\"5*will + 20\"}}}"
+                );
+                File.WriteAllText(
+                    Path.Combine(rulesDir, "globals.json"),
+                    "{\"schema_version\":1,\"groups\":{\"defenseRules\":{\"ArmorDefenseDivisor\":250.0}}}"
+                );
+                File.WriteAllText(
+                    Path.Combine(rulesDir, "hitstable.json"),
+                    "{\"schema_version\":1,\"triggers\":{\"TRIGGER_SLASH_LIGHT\":{\"damage_percent\":150.0,\"stagger_add\":20.0,\"stamina_cost\":15.0,\"stamina_cost_one_hand\":12.0,\"stamina_regen_freeze\":1.5}}}"
+                );
+                SidecarConfigLoader.Configure(dir, _ => { });
+                RulesLibrary.Configure(dir, _ => { });
+                var sheet = RulesLibrary.CharacterSheet;
+                Check(ref failures, Math.Abs(sheet.Number("charStats", "health", 100f) - 125f) < 0.001f, "charactersheet number");
+                Check(ref failures, sheet.Bool("scalingRules", "CustomDualStatsOn", false), "charactersheet bool");
+                float px, py;
+                Check(ref failures, sheet.Point("deathRespawn", "Respawn_StartingLocation", 0f, 0f, out px, out py) && Math.Abs(px - 10f) < 0.001f && Math.Abs(py - 20f) < 0.001f, "charactersheet point");
+                Check(ref failures, sheet.Affixes("charAffixes").Count == 1 && sheet.Affixes("charAffixes")[0].Eid == "ADD_MAX_HP", "charactersheet affix rows");
+                var context = new Dictionary<string, double> { { "will", 7 } };
+                Check(ref failures, Math.Abs(sheet.EvaluateFormula("CharFocusPool_Formula", context, 0) - 55) < 0.001, "formula evaluation");
+                Check(ref failures, Math.Abs(RulesLibrary.Globals.Number("defenseRules", "ArmorDefenseDivisor", 200f) - 250f) < 0.001f, "globals number");
+                Check(ref failures, RulesLibrary.HitTable.HasOverrides && Math.Abs(RulesLibrary.HitTable.DamagePercent(0) - 150f) < 0.001f, "hit table reload");
+
+                File.WriteAllText(Path.Combine(rulesDir, "charactersheet.json"), "{ not json");
+                RulesLibrary.ReloadCharacterSheet();
+                Check(ref failures, Math.Abs(RulesLibrary.CharacterSheet.Number("charStats", "health", 100f) - 125f) < 0.001f, "invalid charactersheet keeps previous valid");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+            Console.WriteLine("RulesLibrary checks: " + (failures == 0 ? "passed" : failures + " failed"));
+            return failures;
+        }
+
+        private static void Check(ref int failures, bool condition, string name)
+        {
+            if (!condition)
+            {
+                Console.Error.WriteLine("FAIL " + name);
+                failures++;
+            }
+        }
+    }
+}

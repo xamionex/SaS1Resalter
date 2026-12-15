@@ -30,6 +30,9 @@ namespace SaS1Resalter
         private static FileSystemWatcher _creedItemsWatcher;
         private static FileSystemWatcher _letterScalingWatcher;
         private static FileSystemWatcher _lootUpgradesWatcher;
+        private static FileSystemWatcher _characterSheetWatcher;
+        private static FileSystemWatcher _globalsWatcher;
+        private static FileSystemWatcher _hitTableWatcher;
 
         private static readonly Type GameModeMgrType = AccessTools.TypeByName(
             "ProjectTower.config.GameModeMgr"
@@ -90,6 +93,21 @@ namespace SaS1Resalter
                     rulesDir,
                     "lootupgrades.json",
                     () => Plugin.PendingLootUpgradesReload = true
+                );
+                _characterSheetWatcher = Watch(
+                    rulesDir,
+                    "charactersheet.json",
+                    () => Plugin.PendingCharacterSheetReload = true
+                );
+                _globalsWatcher = Watch(
+                    rulesDir,
+                    "globals.json",
+                    () => Plugin.PendingGlobalsReload = true
+                );
+                _hitTableWatcher = Watch(
+                    rulesDir,
+                    "hitstable.json",
+                    () => Plugin.PendingHitTableReload = true
                 );
 
                 Plugin.Instance.Log.LogInfo("[Reload] Watching " + root + " for catalog changes.");
@@ -152,6 +170,9 @@ namespace SaS1Resalter
                 && !Plugin.PendingCreedReload
                 && !Plugin.PendingLetterScalingReload
                 && !Plugin.PendingLootUpgradesReload
+                && !Plugin.PendingCharacterSheetReload
+                && !Plugin.PendingGlobalsReload
+                && !Plugin.PendingHitTableReload
             )
                 return;
 
@@ -219,6 +240,50 @@ namespace SaS1Resalter
                 catch (Exception ex)
                 {
                     Plugin.Instance.Log.LogError("[Reload] Loot upgrade groups reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingCharacterSheetReload)
+            {
+                Plugin.PendingCharacterSheetReload = false;
+                try
+                {
+                    RulesLibrary.ReloadCharacterSheet();
+                    MaxLevelPatch.ApplyMaxLevelTable();
+                    AffixLibrary.Invalidate();
+                    Plugin.Instance.Log.LogInfo("[Reload] Character sheet rules reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Character sheet reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingGlobalsReload)
+            {
+                Plugin.PendingGlobalsReload = false;
+                try
+                {
+                    RulesLibrary.ReloadGlobals();
+                    Plugin.Instance.Log.LogInfo("[Reload] Globals rules reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Globals reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingHitTableReload)
+            {
+                Plugin.PendingHitTableReload = false;
+                try
+                {
+                    RulesLibrary.ReloadHitTable();
+                    Plugin.Instance.Log.LogInfo("[Reload] Hit table rules reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Hit table reload failed: " + ex);
                 }
             }
 
@@ -301,6 +366,7 @@ namespace SaS1Resalter
                         ? SkillTree.classicNodes
                         : SkillTree.enhancedNodes;
                     SkillTreeExtLibrary.ApplyToTree();
+                    AffixLibrary.Invalidate();
                     Plugin.Instance.Log.LogInfo("[Reload] Skill tree reloaded.");
                 }
                 catch (Exception ex)

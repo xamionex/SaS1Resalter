@@ -1,0 +1,172 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using LootEdit;
+using ProjectTower.character;
+using ProjectTower.character.update;
+using ProjectTower.player;
+
+namespace SaS1Resalter
+{
+    /// <summary>
+    /// Cached accessors for internal and private game members used by the rules and affix
+    /// patches. All lookups happen once so gameplay hooks do not reflect on every call.
+    /// </summary>
+    internal static class RulesAccess
+    {
+        private static readonly MethodInfo MainPlayerMethod = AccessTools.Method(
+            typeof(PlayerMgr),
+            "GetMainPlayer"
+        );
+        private static readonly MethodInfo PlayerCharacterMethod = AccessTools.Method(
+            typeof(CharMgr),
+            "GetPlayerCharacter",
+            new[] { typeof(Player) }
+        );
+        private static readonly MethodInfo WeightPercMethod = AccessTools.Method(
+            typeof(CharStats),
+            "GetWeightPerc",
+            new[] { typeof(InvLoot) }
+        );
+        private static readonly MethodInfo GetHPMethod = AccessTools.Method(
+            typeof(PlayerStats),
+            "GetHP"
+        );
+        private static readonly MethodInfo GetSPMethod = AccessTools.Method(
+            typeof(PlayerStats),
+            "GetSP"
+        );
+        private static readonly MethodInfo GetMPMethod = AccessTools.Method(
+            typeof(PlayerStats),
+            "GetMP"
+        );
+        private static readonly Type GameModeMgrType = AccessTools.TypeByName(
+            "ProjectTower.config.GameModeMgr"
+        );
+        private static readonly MethodInfo IsGameEnhancedMethod =
+            GameModeMgrType == null
+                ? null
+                : AccessTools.Method(GameModeMgrType, "IsGameEnhanced");
+
+        public static readonly AccessTools.FieldRef<PlayerStats, Player> PlayerStatsPlayer =
+            AccessTools.FieldRefAccess<PlayerStats, Player>("p");
+        public static readonly AccessTools.FieldRef<CharStats, Character> CharStatsCharacter =
+            AccessTools.FieldRefAccess<CharStats, Character>("c");
+        public static readonly AccessTools.FieldRef<CharUpdate, Character> CharUpdateCharacter =
+            AccessTools.FieldRefAccess<CharUpdate, Character>("c");
+        public static readonly AccessTools.FieldRef<CharStatsAttackVals, Character> AttackValsCharacter =
+            AccessTools.FieldRefAccess<CharStatsAttackVals, Character>("c");
+
+        public static Player MainPlayer()
+        {
+            try
+            {
+                return MainPlayerMethod == null ? null : MainPlayerMethod.Invoke(null, null) as Player;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static Character PlayerCharacter(Player p)
+        {
+            if (p == null || PlayerCharacterMethod == null) return null;
+            try
+            {
+                return PlayerCharacterMethod.Invoke(null, new object[] { p }) as Character;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static bool IsEnhanced()
+        {
+            if (IsGameEnhancedMethod != null)
+            {
+                try
+                {
+                    return (bool)IsGameEnhancedMethod.Invoke(null, null);
+                }
+                catch
+                {
+                }
+            }
+            var main = MainPlayer();
+            return main != null && main.isEnhanced;
+        }
+
+        public static float GetWeightPerc(Character c, InvLoot loot)
+        {
+            if (c == null || c.stats == null || WeightPercMethod == null) return 0f;
+            try
+            {
+                return (float)WeightPercMethod.Invoke(c.stats, new object[] { loot });
+            }
+            catch
+            {
+                return 1f;
+            }
+        }
+
+        public static Character MainCharacter()
+        {
+            return PlayerCharacter(MainPlayer());
+        }
+
+        public static float GetHP(PlayerStats stats)
+        {
+            if (stats == null || GetHPMethod == null) return 100f;
+            try
+            {
+                return (float)GetHPMethod.Invoke(stats, null);
+            }
+            catch
+            {
+                return 100f;
+            }
+        }
+
+        public static float GetSP(PlayerStats stats)
+        {
+            if (stats == null || GetSPMethod == null) return 30f;
+            try
+            {
+                return (float)GetSPMethod.Invoke(stats, null);
+            }
+            catch
+            {
+                return 30f;
+            }
+        }
+
+        public static float GetMP(PlayerStats stats)
+        {
+            if (stats == null || GetMPMethod == null) return 0f;
+            try
+            {
+                return (float)GetMPMethod.Invoke(stats, null);
+            }
+            catch
+            {
+                return 0f;
+            }
+        }
+
+        public static int MaxLevel()
+        {
+            float value = RulesLibrary.CharacterSheet.Number("charStats", "maxLevel", 549f);
+            int level = (int)Math.Round(value);
+            if (level < 1) level = 1;
+            if (level > 10000) level = 10000;
+            return level;
+        }
+
+        public static float PoiseDivisor()
+        {
+            return RulesLibrary.Globals.Number("defenseRules", "ArmorPoiseDivisor", 40f);
+        }
+    }
+}

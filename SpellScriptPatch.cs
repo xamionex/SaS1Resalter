@@ -55,6 +55,8 @@ namespace SaS1Resalter
                 if (lootDef == null) return true;
                 GraphScriptDef graphScript = SpellScriptLibrary.GetGraphScript(lootDef.name);
                 SpellScriptDef legacyScript = graphScript == null ? SpellScriptLibrary.GetScript(lootDef.name) : null;
+                if (graphScript == null && legacyScript == null)
+                    legacyScript = ActionEffectLibrary.GetSpellScript(lootDef.name);
                 if (graphScript == null && legacyScript == null) return true;
 
                 if (!c.stats.GetCanCast())

@@ -41,8 +41,47 @@ If an override is missing, the original game file is used. Game files are never 
   slots per creed after `Creeds.Init`.
 - `rules/letterscaling.json` overrides the stat scaling letter thresholds shown in item
   tooltips. Missing entries keep the vanilla thresholds.
+- `rules/charactersheet.json` overrides the Desalinated character sheet groups. Wired runtime
+  fields: base stats, health, focus, stamina, drop rate, equip load, softcap and softercap
+  ratios, CustomDualStatsOn softcaps, heathPerLevel, healthPerVit, defensePerLevel,
+  focusPerWill, staminaPerWill, dropratePerWill, dropratePerLuck, loadPerEnd, maxLevel (level
+  cap checks and salt table), upgrade toggles and MaxItemRank, Wounds_DamageRatio,
+  Wounds_MaximumHP, Fatigue_StaminaRatio, Fatigue_MaxSP, StaminaCanGoNegative, run speed base
+  and equip factor, roll weight thresholds, Melee_DamageRatio, Death_GoldLossRatio, respawn
+  starting/default locations, fall_Pain/fall_LedgePain/fall_GreaterPain and
+  items.DisableTwohandStaggerBoost. Pending hooks: skillTree.ClassSkillsGiveStats,
+  items.DisableTwohandStrengthBoost, block rules, shield defense and dodge/jump/dart brand
+  stamina costs, stamina regen constants, bow charge and charge stagger, stagger ratios,
+  sanctuary counts and fall_DeathAltPain.
+- `rules/globals.json` overrides global combat rules. Wired runtime fields:
+  defenseRules.ArmorDefenseDivisor (damage reduction) and defenseRules.ArmorPoiseDivisor
+  (shield poise). Pending hooks: damage variance, BuffsIgnoreBlock, enemy evade, enemy stagger
+  reset, defiled flask and poison/fire/lightning/arcane damage rules.
+- `rules/hitstable.json` overrides per-trigger hit rows keyed by trigger name. Wired values:
+  damagePercent (melee damage scale correction), staggerAdd (melee poise scale correction),
+  staminaCost, staminaCostOneHand and staminaRegenFreeze (CharTrigs trigger values). The
+  vanilla defaults are embedded in `RulesLibrary.cs` so a missing or invalid file leaves the
+  vanilla behavior unchanged.
+- Affix runtime: `AffixRules.cs` evaluates affix value expressions with `ValueExpr.cs` and
+  stacks item, skill and char affixes with the charsheet multiplicative flags.
+  `AffixLibrary.cs` collects affixes from `item_ext.json`, `skilltree_ext.json` and
+  `charactersheet.json` charAffixes, and `AffixPatch.cs` hooks stats, HP/MP/SP pools, run
+  speed, defense types, physical attack damage, stagger attack and on-hit HP/MP/SP attack
+  triggers. Items without item_ext affixes stay on the vanilla flag/special path with no
+  double application. Pending hook families: regen and leech, on-hit salt/poison/projectile,
+  on-block/kill/parry/get-hit triggers, buffs and potions, weapon arts and charge affixes,
+  spell damage and cost affixes, drop/gold/salt and fall damage affixes.
+- Action effects: `ActionEffectLibrary.cs` reads `action_effect` from `spell_defs.json` and
+  `fields.actionEffect` from `item_ext.json` and maps built-in names (LitBolt, LitBoltSingle,
+  LitArc, FlashFire, FireBall, DarkCoil, DarkCoilSingle, DarkSwarm, DarkSwarmSingle,
+  PoisonGas, PoisonGasInstant, HolyRay, Revive plus Sip, Crush, Eat, Rub, Enchant, Stomp,
+  CallingHorn, WillHorn, CoopBell, Torch, EggWrath, CrystalSphere) to script definitions run
+  by the existing cast ScriptVm host. Unknown names or missing files fall back to vanilla
+  spell/item behavior. Pending hooks: ammo, throwing items, weapon arts, bow charge release
+  and the remaining consumable action names.
 - `ValueExpr.cs` implements the shared Desalinated value expression parser and evaluator used
   by both loaders and verified against the shared JSON fixture.
+- `tests/RulesVectors` runs the affix stacking fixture and the rules library checks on net8.
 - `rules/texturelist.json` and `textures/<file>.png` register custom textures at startup.
   Entries with `sprite_reference` clone that vanilla sheet's sprite cells and type and add the
   new texture name to the game texture dictionary before loot and monster catalogs load, so
@@ -76,11 +115,14 @@ If an override is missing, the original game file is used. Game files are never 
 - Upgrade rules reload immediately.
 - `rules/creeditems.json`, `rules/letterscaling.json` and `rules/lootupgrades.json` reload at the
   main menu.
+- `rules/charactersheet.json`, `rules/globals.json` and `rules/hitstable.json` reload at the
+  main menu; affix caches are invalidated on rules and skill tree reloads.
 - Applying overrides while a save is loaded is not supported. Return to the main menu or restart.
 
-## Build
+## Build and tests
 
     dotnet build -c Release
+    dotnet run --project tests/RulesVectors/RulesVectors.csproj -- tests/fixtures/affix_vectors.json
 
 The release is written to `SaS1Resalter.zip`.
 

@@ -106,12 +106,21 @@ namespace SaS1Resalter
         {
             UpgradeRule rule;
             if (TryGet(item, out rule) && rule.Levels.Count > 0) return rule.Levels.Count;
-            return 7;
+            return DefaultMaxRank();
+        }
+
+        public static int DefaultMaxRank()
+        {
+            float value = RulesLibrary.CharacterSheet.Number("upgrades", "MaxItemRank", 7f);
+            int rank = (int)Math.Round(value);
+            if (rank < 0) rank = 0;
+            if (rank > 99) rank = 99;
+            return rank;
         }
 
         public static int GetMaxRankFor(InvLoot loot)
         {
-            return loot == null ? 7 : GetMaxRank(loot.name);
+            return loot == null ? DefaultMaxRank() : GetMaxRank(loot.name);
         }
 
         public static void Load()
@@ -257,6 +266,25 @@ namespace SaS1Resalter
         private static void GetUpgradeMaxPostfix(InvLoot __instance, ref int __result)
         {
             if (__instance == null) return;
+            var sheet = RulesLibrary.CharacterSheet;
+            if (!sheet.IsEmpty)
+            {
+                if (__instance.category == 0 && !sheet.Bool("upgrades", "WeaponUpgradesEnabled", true))
+                {
+                    __result = 0;
+                    return;
+                }
+                if (__instance.category == 1 && !sheet.Bool("upgrades", "ShieldUpgradesEnabled", true))
+                {
+                    __result = 0;
+                    return;
+                }
+                if (__instance.category == 2 && !sheet.Bool("upgrades", "ArmorUpgradesEnabled", true))
+                {
+                    __result = 0;
+                    return;
+                }
+            }
             __result = UpgradeRules.GetMaxRank(__instance.name);
         }
 
