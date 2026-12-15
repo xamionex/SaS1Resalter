@@ -20,6 +20,9 @@ namespace SaS1Resalter
         internal static bool PendingDialogReload;
         internal static bool PendingSkillTreeReload;
         internal static bool PendingClassReload;
+        internal static bool PendingCreedReload;
+        internal static bool PendingLetterScalingReload;
+        internal static bool PendingLootUpgradesReload;
 
         public override void Load()
         {
@@ -27,11 +30,13 @@ namespace SaS1Resalter
             OverrideRoot = Path.Combine(Paths.ConfigPath, "amione.SaS1Resalter");
             Directory.CreateDirectory(OverrideRoot);
 
+            SidecarConfigLoader.Configure(OverrideRoot, msg => Instance.Log.LogWarning(msg));
+            LetterScalingLibrary.Reload();
+            LootUpgradesLibrary.Reload();
             UpgradeRules.Init();
             RuntimeReloadPatch.Init();
             SpellScriptLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             SpellAssetLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
-            SidecarConfigLoader.Configure(OverrideRoot, msg => Instance.Log.LogWarning(msg));
             SkillTreeExtLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             CharacterClassLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
 

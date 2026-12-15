@@ -32,7 +32,17 @@ If an override is missing, the original game file is used. Game files are never 
   starting skills and starting level). The loader applies it after `ClassCatalog.Init`, keeps
   vanilla classes when the file is missing or invalid, reloads it from the main menu, and
   extends the SelectClass menu for custom entries.
-- `upgrade_rules.txt` overrides per-level upgrade materials, counts and salt costs.
+- `upgrade_rules.txt` overrides per-level upgrade materials, counts and salt costs. Rules can
+  have any number of levels; the level count sets the item's maximum upgrade rank. The loader
+  also supports item names above +VII and patches the upgrade compare preview.
+- `rules/lootupgrades.json` defines named upgrade groups with arbitrary material levels and an
+  optional item list. Groups are used for items without explicit `upgrade_rules.txt` entries.
+- `rules/creeditems.json` overrides creed `altMonsterStr` and the four save-safe consumable
+  slots per creed after `Creeds.Init`.
+- `rules/letterscaling.json` overrides the stat scaling letter thresholds shown in item
+  tooltips. Missing entries keep the vanilla thresholds.
+- `ValueExpr.cs` implements the shared Desalinated value expression parser and evaluator used
+  by both loaders and verified against the shared JSON fixture.
 - `textures/<name>.png` overrides a texture by name.
 - `textures/custom_items.png` provides icons for custom items. It is a 32-column atlas of 128
   pixel cells.
@@ -59,6 +69,8 @@ If an override is missing, the original game file is used. Game files are never 
 - Loot, monster, dialog and skill tree overrides reload when the game reaches the main menu.
 - A failed catalog parse restores the previous catalog instead of leaving an empty one.
 - Upgrade rules reload immediately.
+- `rules/creeditems.json`, `rules/letterscaling.json` and `rules/lootupgrades.json` reload at the
+  main menu.
 - Applying overrides while a save is loaded is not supported. Return to the main menu or restart.
 
 ## Build

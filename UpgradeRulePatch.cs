@@ -2,8 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Text;
 using HarmonyLib;
 using LootEdit;
+using LootEdit.loot;
+using ProjectTower;
+using ProjectTower.player;
+using ProjectTower.player.dialog.levels;
 
 namespace SaS1Resalter
 {
@@ -19,15 +26,14 @@ namespace SaS1Resalter
 
     /// <summary>
     /// Per-item upgrade overrides read from upgrade_rules.txt. MaterialType is the category 7
-    /// type shared by every level, and Levels holds levels 0 to 6 in order.
+    /// type shared by every level, and Levels holds the upgrade steps in order. The list can be
+    /// any length so custom upgrade groups can go past seven ranks.
     /// </summary>
     internal sealed class UpgradeRule
     {
-        public const int LevelCount = 7;
-
         public string Item;
         public int MaterialType;
-        public readonly UpgradeLevelRule[] Levels = new UpgradeLevelRule[LevelCount];
+        public readonly List<UpgradeLevelRule> Levels = new List<UpgradeLevelRule>();
     }
 
     /// <summary>
@@ -35,7 +41,9 @@ namespace SaS1Resalter
     /// The file format is line based so the plugin stays dependency free on .NET 4.0:
     ///   I &lt;item&gt; &lt;materialType&gt;
     ///   L &lt;level&gt; &lt;materialFlags&gt; &lt;count&gt; &lt;salt&gt;
-    /// Lines starting with # are comments. A missing or empty file disables all overrides.
+    /// Lines starting with # are comments. Levels can be any length; a missing or empty file
+    /// disables all overrides. Named groups from rules/lootupgrades.json are used as fallback
+    /// rules when an item has no explicit entry here.
     /// </summary>
     internal static class UpgradeRules
     {
@@ -89,8 +97,21 @@ namespace SaS1Resalter
             }
             lock (Gate)
             {
-                return Rules.TryGetValue(item, out rule);
+                if (Rules.TryGetValue(item, out rule)) return true;
             }
+            return LootUpgradesLibrary.TryGet(item, out rule);
+        }
+
+        public static int GetMaxRank(string item)
+        {
+            UpgradeRule rule;
+            if (TryGet(item, out rule) && rule.Levels.Count > 0) return rule.Levels.Count;
+            return 7;
+        }
+
+        public static int GetMaxRankFor(InvLoot loot)
+        {
+            return loot == null ? 7 : GetMaxRank(loot.name);
         }
 
         public static void Load()
@@ -128,7 +149,8 @@ namespace SaS1Resalter
                             if (!TryInt(parts[2], out var flags)) continue;
                             if (!TryInt(parts[3], out var count)) continue;
                             if (!TryInt(parts[4], out var salt)) continue;
-                            if (level < 0 || level >= UpgradeRule.LevelCount) continue;
+                            if (level < 0) continue;
+                            while (current.Levels.Count <= level) current.Levels.Add(null);
                             current.Levels[level] = new UpgradeLevelRule
                             {
                                 Flags = flags,
@@ -197,7 +219,7 @@ namespace SaS1Resalter
         )
         {
             if (!UpgradeRules.TryGet(__instance.name, out var rule)) return;
-            if (__0 < 0 || __0 >= UpgradeRule.LevelCount) return;
+            if (__0 < 0 || __0 >= rule.Levels.Count) return;
             var level = rule.Levels[__0];
             if (level != null) __result = level.Flags;
         }
@@ -211,7 +233,7 @@ namespace SaS1Resalter
         )
         {
             if (!UpgradeRules.TryGet(__instance.name, out var rule)) return;
-            if (__0 < 0 || __0 >= UpgradeRule.LevelCount) return;
+            if (__0 < 0 || __0 >= rule.Levels.Count) return;
             var level = rule.Levels[__0];
             if (level != null) __result = level.Count;
         }
@@ -225,9 +247,137 @@ namespace SaS1Resalter
         )
         {
             if (!UpgradeRules.TryGet(__instance.name, out var rule)) return;
-            if (__0 < 0 || __0 >= UpgradeRule.LevelCount) return;
+            if (__0 < 0 || __0 >= rule.Levels.Count) return;
             var level = rule.Levels[__0];
             if (level != null) __result = level.Salt;
+        }
+
+        [HarmonyPatch(typeof(InvLoot), "GetUpgradeMax")]
+        [HarmonyPostfix]
+        private static void GetUpgradeMaxPostfix(InvLoot __instance, ref int __result)
+        {
+            if (__instance == null) return;
+            __result = UpgradeRules.GetMaxRank(__instance.name);
+        }
+
+        [HarmonyPatch(typeof(InvLoot), nameof(InvLoot.GetName))]
+        [HarmonyPostfix]
+        private static void GetNamePostfix(InvLoot __instance, ref StringBuilder __result)
+        {
+            if (__instance == null || __instance.upgrade <= 7) return;
+            var categories = LootCatalog.category;
+            if (categories == null || __instance.category < 0 || __instance.category >= categories.Length) return;
+            var category = categories[__instance.category];
+            if (category == null || category.loot == null || __instance.catalogIdx < 0 ||
+                __instance.catalogIdx >= category.loot.Length) return;
+            var def = category.loot[__instance.catalogIdx];
+            if (def == null || def.title == null || def.title.Length == 0) return;
+            int language = Game1.language;
+            if (language < 0 || language >= def.title.Length) language = 0;
+            __result = new StringBuilder(def.title[language] + " " + Roman(__instance.upgrade));
+        }
+
+        private static string Roman(int value)
+        {
+            if (value <= 0) return string.Empty;
+            int[] numbers = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
+            string[] symbols = { "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
+            var builder = new StringBuilder();
+            for (int i = 0; i < numbers.Length; i++)
+            {
+                while (value >= numbers[i])
+                {
+                    builder.Append(symbols[i]);
+                    value -= numbers[i];
+                }
+            }
+            return builder.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Replaces the hardcoded upgrade &lt; 7 compare preview check in Upgrades.SelectedUpdate with
+    /// the item's configured maximum rank so the preview shows the next level past +VII.
+    /// </summary>
+    [HarmonyPatch]
+    public static class UpgradeMaxRankPatch
+    {
+        private static readonly MethodInfo MaxRankMethod = AccessTools.Method(
+            typeof(UpgradeRules),
+            nameof(UpgradeRules.GetMaxRankFor)
+        );
+
+        [HarmonyPatch(typeof(Upgrades), "SelectedUpdate")]
+        [HarmonyTranspiler]
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            var source = new List<CodeInstruction>(instructions);
+            var result = new List<CodeInstruction>();
+            int replaced = 0;
+            for (int i = 0; i < source.Count; i++)
+            {
+                if (i > 0 && i + 1 < source.Count && IsUpgradeFieldLoad(source[i]) && IsConstant7(source[i + 1]))
+                {
+                    var previous = source[i - 1];
+                    if (IsLoadLocalOrArg(previous))
+                    {
+                        var load = new CodeInstruction(previous.opcode, previous.operand);
+                        var constant = source[i + 1];
+                        load.labels.AddRange(constant.labels);
+                        load.blocks.AddRange(constant.blocks);
+                        result.Add(source[i]);
+                        result.Add(load);
+                        result.Add(new CodeInstruction(OpCodes.Call, MaxRankMethod));
+                        i++;
+                        replaced++;
+                        continue;
+                    }
+                }
+                result.Add(source[i]);
+            }
+            if (replaced != 1)
+            {
+                if (Plugin.Instance != null)
+                    Plugin.Instance.Log.LogWarning(
+                        "[UpgradeRules] Expected 1 max rank preview check in Upgrades.SelectedUpdate, replaced " + replaced + "."
+                    );
+                return source;
+            }
+            return result;
+        }
+
+        private static bool IsUpgradeFieldLoad(CodeInstruction instruction)
+        {
+            if (instruction.opcode != OpCodes.Ldfld) return false;
+            var field = instruction.operand as FieldInfo;
+            return field != null && field.Name == "upgrade" &&
+                   field.DeclaringType == typeof(InvLoot);
+        }
+
+        private static bool IsConstant7(CodeInstruction instruction)
+        {
+            if (instruction.opcode == OpCodes.Ldc_I4_7) return true;
+            if (instruction.opcode == OpCodes.Ldc_I4_S)
+                return Convert.ToInt32(instruction.operand) == 7;
+            if (instruction.opcode == OpCodes.Ldc_I4)
+                return Convert.ToInt32(instruction.operand) == 7;
+            return false;
+        }
+
+        private static bool IsLoadLocalOrArg(CodeInstruction instruction)
+        {
+            return instruction.opcode == OpCodes.Ldloc ||
+                   instruction.opcode == OpCodes.Ldloc_S ||
+                   instruction.opcode == OpCodes.Ldloc_0 ||
+                   instruction.opcode == OpCodes.Ldloc_1 ||
+                   instruction.opcode == OpCodes.Ldloc_2 ||
+                   instruction.opcode == OpCodes.Ldloc_3 ||
+                   instruction.opcode == OpCodes.Ldarg ||
+                   instruction.opcode == OpCodes.Ldarg_S ||
+                   instruction.opcode == OpCodes.Ldarg_0 ||
+                   instruction.opcode == OpCodes.Ldarg_1 ||
+                   instruction.opcode == OpCodes.Ldarg_2 ||
+                   instruction.opcode == OpCodes.Ldarg_3;
         }
     }
 }

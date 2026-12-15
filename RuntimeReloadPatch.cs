@@ -9,6 +9,7 @@ using MonsterEdit.monsters;
 using ProjectTower;
 using ProjectTower.gamestate;
 using ProjectTower.player;
+using ProjectTower.sanctuary;
 using SkillTreeEdit.skilltree;
 
 namespace SaS1Resalter
@@ -26,6 +27,9 @@ namespace SaS1Resalter
         private static FileSystemWatcher _skillTreeWatcher;
         private static FileSystemWatcher _skillTreeExtWatcher;
         private static FileSystemWatcher _characterClassWatcher;
+        private static FileSystemWatcher _creedItemsWatcher;
+        private static FileSystemWatcher _letterScalingWatcher;
+        private static FileSystemWatcher _lootUpgradesWatcher;
 
         private static readonly Type GameModeMgrType = AccessTools.TypeByName(
             "ProjectTower.config.GameModeMgr"
@@ -71,6 +75,21 @@ namespace SaS1Resalter
                     rulesDir,
                     "charclass.json",
                     () => Plugin.PendingClassReload = true
+                );
+                _creedItemsWatcher = Watch(
+                    rulesDir,
+                    "creeditems.json",
+                    () => Plugin.PendingCreedReload = true
+                );
+                _letterScalingWatcher = Watch(
+                    rulesDir,
+                    "letterscaling.json",
+                    () => Plugin.PendingLetterScalingReload = true
+                );
+                _lootUpgradesWatcher = Watch(
+                    rulesDir,
+                    "lootupgrades.json",
+                    () => Plugin.PendingLootUpgradesReload = true
                 );
 
                 Plugin.Instance.Log.LogInfo("[Reload] Watching " + root + " for catalog changes.");
@@ -130,6 +149,9 @@ namespace SaS1Resalter
                 && !Plugin.PendingDialogReload
                 && !Plugin.PendingSkillTreeReload
                 && !Plugin.PendingClassReload
+                && !Plugin.PendingCreedReload
+                && !Plugin.PendingLetterScalingReload
+                && !Plugin.PendingLootUpgradesReload
             )
                 return;
 
@@ -147,12 +169,56 @@ namespace SaS1Resalter
                     LootCatalog.ReadLoot(
                         CurrentMode() == 0 ? "/classic/loot" : "/enhanced/loot"
                     );
+                    LootUpgradesLibrary.Invalidate();
                     Plugin.Instance.Log.LogInfo("[Reload] Loot catalog reloaded.");
                 }
                 catch (Exception ex)
                 {
                     LootCatalog.category = oldCategory;
+                    LootUpgradesLibrary.Invalidate();
                     Plugin.Instance.Log.LogError("[Reload] Loot reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingCreedReload)
+            {
+                Plugin.PendingCreedReload = false;
+                try
+                {
+                    Creeds.Init();
+                    Plugin.Instance.Log.LogInfo("[Reload] Creed items reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Creed items reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingLetterScalingReload)
+            {
+                Plugin.PendingLetterScalingReload = false;
+                try
+                {
+                    LetterScalingLibrary.Reload();
+                    Plugin.Instance.Log.LogInfo("[Reload] Letter scaling reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Letter scaling reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingLootUpgradesReload)
+            {
+                Plugin.PendingLootUpgradesReload = false;
+                try
+                {
+                    LootUpgradesLibrary.Reload();
+                    Plugin.Instance.Log.LogInfo("[Reload] Loot upgrade groups reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogError("[Reload] Loot upgrade groups reload failed: " + ex);
                 }
             }
 
