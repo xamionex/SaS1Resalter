@@ -22,6 +22,9 @@ If an override is missing, the original game file is used. Game files are never 
 - `textures/<name>.png` overrides a texture by name.
 - `textures/custom_items.png` provides icons for custom items. It is a 32-column atlas of 128
   pixel cells.
+- `spell_defs.json` and `spell_scripts.json` bind custom or edited spells to scripts. The cast
+  hook runs `CharTrigSpells.TryTrigs` script events and keeps the vanilla path for unbound spells.
+  Invalid files are logged and the previous valid data is kept.
 - PNG overrides and the custom atlas use the managed PNG decoder with premultiplied alpha, so
   semi-transparent edges match the vanilla sprite batches.
 - The texture hook is a postfix on FNA `Texture2DReader.Read`. The vanilla read consumes the XNB
@@ -46,3 +49,11 @@ If an override is missing, the original game file is used. Game files are never 
     dotnet build -c Release
 
 The release is written to `SaS1Resalter.zip`.
+
+## Credits
+
+- [Salt and Sanctuary: Desalinated](https://www.nexusmods.com/saltandsanctuary/mods/9) by
+  ZephyrusGreene for the data format, affix and action effect reference, and the recompiled
+  tools that informed this loader.
+- Jamezila (Ska Studios) for sharing the original Skill Tree Editor, Character Animator and Map
+  Editor tools used as reference.

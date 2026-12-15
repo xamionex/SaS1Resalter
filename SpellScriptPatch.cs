@@ -1,0 +1,417 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using LootEdit;
+using LootEdit.loot;
+using Microsoft.Xna.Framework;
+using ProjectTower.audio;
+using ProjectTower.character;
+using ProjectTower.character.trigs.activators;
+using ProjectTower.hit;
+using ProjectTower.particles;
+
+namespace SaS1Resalter
+{
+    /// <summary>
+    /// Runs scripts bound in spell_defs.json when a Salt and Sanctuary spell is cast.
+    /// The hook replaces the vanilla spell flag switch for bound spells only and pays the vanilla
+    /// focus/stamina cost before running the cast event. Unbound spells keep the vanilla path.
+    /// </summary>
+    [HarmonyPatch]
+    public static class SpellScriptPatch
+    {
+        private static MethodInfo _getSpellCost;
+        private static MethodInfo _burnStamina;
+
+        private static void EnsureReflection()
+        {
+            if (_getSpellCost != null) return;
+            _getSpellCost = typeof(Character).Assembly
+                .GetType("ProjectTower.character.CharEquipment")
+                .GetMethod("GetSpellCost", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _burnStamina = typeof(Character).Assembly
+                .GetType("ProjectTower.character.update.CharUpdate")
+                .GetMethod("BurnStamina", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        }
+
+        [HarmonyPatch(typeof(CharTrigSpells), nameof(CharTrigSpells.TryTrigs))]
+        [HarmonyPrefix]
+        private static bool TryTrigsPrefix(
+            int trig,
+            Vector2 location,
+            Vector2 straj,
+            Character c,
+            ref bool __result
+        )
+        {
+            if (trig != 16 || c == null || c.equipment == null) return true;
+            try
+            {
+                int catalogIdx = c.equipment.loadout[c.equipment.loadoutIdx, c.update.lastAttackIdx + 1].catalogIdx;
+                if (catalogIdx < 0 || LootCatalog.category == null || LootCatalog.category[5].loot == null) return true;
+                if (catalogIdx >= LootCatalog.category[5].loot.Length) return true;
+                LootDef lootDef = LootCatalog.category[5].loot[catalogIdx];
+                if (lootDef == null) return true;
+                GraphScriptDef graphScript = SpellScriptLibrary.GetGraphScript(lootDef.name);
+                SpellScriptDef legacyScript = graphScript == null ? SpellScriptLibrary.GetScript(lootDef.name) : null;
+                if (graphScript == null && legacyScript == null) return true;
+
+                if (!c.stats.GetCanCast())
+                {
+                    __result = true;
+                    return false;
+                }
+
+                float cost = 0f;
+                EnsureReflection();
+                try
+                {
+                    if (_getSpellCost != null)
+                    {
+                        object value = _getSpellCost.Invoke(c.equipment, new object[] { c, c.update.lastAttackIdx });
+                        if (value is float) cost = (float)value;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Instance.Log.LogWarning("[SpellScript] Could not read spell cost: " + ex.Message);
+                }
+
+                var host = new SaS1SpellHost(c, location, straj);
+                if (graphScript != null)
+                    new GraphVm(graphScript, host).RunEvent("cast");
+                else
+                    new ScriptVm(legacyScript, host).RunEvent("cast");
+                SpellEventPatch.Register(c, graphScript, legacyScript);
+
+                if (cost > 0f)
+                {
+                    try
+                    {
+                        if (_burnStamina != null) _burnStamina.Invoke(c.update, new object[] { cost, 0f });
+                    }
+                    catch (Exception ex)
+                    {
+                        Plugin.Instance.Log.LogWarning("[SpellScript] Could not pay spell cost: " + ex.Message);
+                    }
+                }
+
+                __result = true;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Instance.Log.LogError("[SpellScript] Cast failed for " + (c != null ? "character " + c.ID : "null") + ": " + ex);
+                __result = true;
+                return false;
+            }
+        }
+    }
+
+    internal sealed class SaS1SpellHost : IScriptHost
+    {
+        private readonly Character _c;
+        private readonly Vector2 _location;
+        private readonly Vector2 _straj;
+        private readonly Random _rng = new Random(1337);
+        private double _time;
+
+        public SaS1SpellHost(Character c, Vector2 location, Vector2 straj)
+        {
+            _c = c;
+            _location = location;
+            try
+            {
+                _straj = c.trigs.GetSteeredSTraj(c) * new Vector2(1f, -1f);
+            }
+            catch
+            {
+                _straj = straj;
+            }
+        }
+
+        public Val CallGame(string name, Val[] args)
+        {
+            switch (name)
+            {
+                case "self_x": return Val.Number(_c.loc.X);
+                case "self_y": return Val.Number(_c.loc.Y);
+                case "cast_x": return Val.Number(_location.X);
+                case "cast_y": return Val.Number(_location.Y);
+                case "self_hp": return Val.Number(_c.hp);
+                case "self_mp": return Val.Number(_c.mp);
+                case "self_sp": return Val.Number(_c.stamina);
+                case "self_facing": return Val.Number(_c.face < 0 ? -1.0 : 1.0);
+                case "aim_angle":
+                    return Val.Number(Math.Atan2(_straj.Y, _straj.X) * 180.0 / Math.PI);
+                case "time": return Val.Number(_time);
+                case "hit_target": return Val.Number(-1);
+                case "enemy_list":
+                    {
+                        var ids = new List<Val>();
+                        foreach (int id in EnemyIds())
+                            ids.Add(Val.Number(id));
+                        return Val.List(ids);
+                    }
+                case "enemy_alive":
+                    return Val.Bool(CharacterById(args, 0) != null);
+                case "enemy_x":
+                    {
+                        var e = RequireEnemy(args, 0, name);
+                        return Val.Number(e.loc.X);
+                    }
+                case "enemy_y":
+                    {
+                        var e = RequireEnemy(args, 0, name);
+                        return Val.Number(e.loc.Y);
+                    }
+                case "enemy_hp":
+                    {
+                        var e = RequireEnemy(args, 0, name);
+                        return Val.Number(e.hp);
+                    }
+                case "enemy_distance":
+                    {
+                        var e = RequireEnemy(args, 0, name);
+                        var d = e.loc - _c.loc;
+                        return Val.Number(d.Length());
+                    }
+                case "spawn_projectile":
+                    {
+                        var kind = ArgStr(args, 0);
+                        var x = ArgNum(args, 1);
+                        var y = ArgNum(args, 2);
+                        var angle = ArgNum(args, 3);
+                        var speed = ArgNum(args, 4);
+                        var rad = angle * Math.PI / 180.0;
+                        var dir = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad));
+                        int flags = SpellKindToFlags(kind);
+                        ParticleManager.AddAdditiveParticle(
+                            24,
+                            new Vector2((float)x, (float)y),
+                            dir * (float)speed,
+                            0f,
+                            0f,
+                            flags,
+                            _c.ID
+                        );
+                        return Val.Bool(true);
+                    }
+                case "spawn_effect":
+                    {
+                        var x = ArgNum(args, 1);
+                        var y = ArgNum(args, 2);
+                        var angle = ArgNum(args, 3);
+                        var scale = ArgNum(args, 4);
+                        ParticleManager.AddAdditiveParticle(
+                            1,
+                            new Vector2((float)x, (float)y),
+                            Vector2.Zero,
+                            (float)scale,
+                            (float)angle,
+                            0,
+                            _c.ID
+                        );
+                        return Val.Bool(true);
+                    }
+                case "damage_area":
+                    {
+                        var x = (float)ArgNum(args, 0);
+                        var y = (float)ArgNum(args, 1);
+                        var radius = (float)ArgNum(args, 2);
+                        var damage = (float)ArgNum(args, 3);
+                        var element = ArgStr(args, 4);
+                        var center = new Vector2(x, y);
+                        foreach (int id in EnemyIds())
+                        {
+                            var e = CharacterAt(id);
+                            if (e == null) continue;
+                            var delta = e.loc - center;
+                            if (delta.LengthSquared() <= radius * radius)
+                                DealDamage(e, damage, element);
+                        }
+                        return Val.Bool(true);
+                    }
+                case "damage_enemy":
+                    {
+                        var id = (int)ArgNum(args, 0);
+                        var damage = (float)ArgNum(args, 1);
+                        var element = ArgStr(args, 2);
+                        var e = CharacterAt(id);
+                        if (e != null) DealDamage(e, damage, element);
+                        return Val.Bool(true);
+                    }
+                case "heal":
+                    {
+                        var amount = (float)ArgNum(args, 0);
+                        float max = 100f;
+                        try { max = _c.stats.GetMaxHP(); } catch { }
+                        _c.hp = Math.Min(max, _c.hp + amount);
+                        return Val.Bool(true);
+                    }
+                case "apply_buff":
+                    {
+                        var id = (int)ArgNum(args, 0);
+                        var duration = (float)ArgNum(args, 1);
+                        try
+                        {
+                            var method = _c.buffs.GetType().GetMethod(
+                                "SetBuff",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                                null,
+                                new Type[] { typeof(int), typeof(float), typeof(float) },
+                                null
+                            );
+                            if (method != null) method.Invoke(_c.buffs, new object[] { id, duration, 0f });
+                        }
+                        catch { }
+                        return Val.Bool(true);
+                    }
+                case "teleport":
+                    {
+                        _c.loc = new Vector2((float)ArgNum(args, 0), (float)ArgNum(args, 1));
+                        return Val.Bool(true);
+                    }
+                case "dash":
+                    {
+                        var rad = ArgNum(args, 0) * Math.PI / 180.0;
+                        var speed = (float)ArgNum(args, 1);
+                        _c.traj += new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad)) * speed;
+                        return Val.Bool(true);
+                    }
+                case "set_cooldown":
+                    return Val.Bool(true);
+                case "cancel_spell":
+                    return Val.Bool(true);
+                case "play_sound":
+                    {
+                        var sound = ArgStr(args, 0);
+                        if (!string.IsNullOrEmpty(sound)) Sound.Play3DSound(sound, _c.loc, 0);
+                        return Val.Bool(true);
+                    }
+                default:
+                    throw new ScriptException("unknown game function '" + name + "'");
+            }
+        }
+
+        public void Wait(double seconds)
+        {
+            _time += Math.Max(0.0, seconds);
+        }
+
+        public void Log(string message)
+        {
+            Plugin.Instance.Log.LogInfo("[SpellScript] " + message);
+        }
+
+        public double NextRandom()
+        {
+            return _rng.NextDouble();
+        }
+
+        private IEnumerable<int> EnemyIds()
+        {
+            var list = new List<int>();
+            if (CharMgr.character == null) return list;
+            bool casterIsPlayer = _c.playerIdx > -1;
+            foreach (var e in CharMgr.character)
+            {
+                if (e == null || !e.exists || e.ID == _c.ID || e.hp <= 0f) continue;
+                bool candidate = casterIsPlayer ? e.playerIdx <= -1 : e.playerIdx > -1;
+                if (candidate) list.Add(e.ID);
+            }
+            return list;
+        }
+
+        private Character CharacterAt(int id)
+        {
+            if (CharMgr.character == null || id < 0 || id >= CharMgr.character.Length) return null;
+            var e = CharMgr.character[id];
+            if (e == null || !e.exists || e.hp <= 0f) return null;
+            return e;
+        }
+
+        private Character CharacterById(Val[] args, int index)
+        {
+            int id = (int)ArgNum(args, index);
+            return CharacterAt(id);
+        }
+
+        private Character RequireEnemy(Val[] args, int index, string fn)
+        {
+            var e = CharacterById(args, index);
+            if (e == null) throw new ScriptException(fn + ": unknown enemy id " + ArgNum(args, index));
+            return e;
+        }
+
+        private static double ArgNum(Val[] args, int index)
+        {
+            if (index >= args.Length) throw new ScriptException("missing argument");
+            return args[index].AsNumber();
+        }
+
+        private static string ArgStr(Val[] args, int index)
+        {
+            if (index >= args.Length) return "";
+            return args[index].AsString();
+        }
+
+        private void DealDamage(Character target, float damage, string element)
+        {
+            if (target == null || !target.exists || damage <= 0f) return;
+            var p = new Particle(-1, 5);
+            p.loc = target.loc;
+            p.owner = _c.ID;
+            p.type = 5;
+            for (int i = 0; i < HitManager.hVal.Length; i++) HitManager.hVal[i] = 0f;
+            int index = ElementIndex(element);
+            if (index < 0 || index >= HitManager.hVal.Length) index = 0;
+            HitManager.hVal[index] = damage;
+            try
+            {
+                HitDamage.Damage(target, p, false);
+            }
+            finally
+            {
+                for (int i = 0; i < HitManager.hVal.Length; i++) HitManager.hVal[i] = 0f;
+            }
+        }
+
+        private static int ElementIndex(string element)
+        {
+            switch ((element ?? "").ToLowerInvariant())
+            {
+                case "blunt": return 0;
+                case "slash": return 6;
+                case "poison": return 2;
+                case "fire": return 3;
+                case "lightning":
+                case "lit": return 5;
+                case "holy": return 8;
+                case "arcane": return 9;
+                default: return 3;
+            }
+        }
+
+        private static int SpellKindToFlags(string kind)
+        {
+            switch ((kind ?? "").ToLowerInvariant())
+            {
+                case "great_bolt": return 1;
+                case "fireball":
+                case "fire_orb": return 7;
+                case "great_fireball": return 8;
+                case "storm":
+                case "lit_storm": return 9;
+                case "great_storm": return 10;
+                case "poison_gas": return 39;
+                case "poison_gas_instant": return 39;
+                case "revive": return 42;
+                case "starfall": return 44;
+                case "bolt":
+                default: return 0;
+            }
+        }
+    }
+}

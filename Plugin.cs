@@ -27,6 +27,7 @@ namespace SaS1Resalter
 
             UpgradeRules.Init();
             RuntimeReloadPatch.Init();
+            SpellScriptLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
 
             HarmonyInstance.PatchAll();
             VerifyPatch(typeof(Game1), "Update", "postfix");
