@@ -20,6 +20,7 @@ namespace SaS1Resalter
             if (caster == null || string.IsNullOrWhiteSpace(property)) return;
             var script = ActionEffectLibrary.GetSpellScript(property);
             if (script == null) script = ActionEffectLibrary.GetItemScript(property);
+            if (script == null) script = ActionEffectLibrary.GetBuiltinScript(property);
             if (script == null) return;
             try
             {

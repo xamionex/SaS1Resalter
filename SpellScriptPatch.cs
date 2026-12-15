@@ -129,15 +129,17 @@ namespace SaS1Resalter
         private readonly Vector2 _straj;
         private readonly int _castInstanceId;
         private readonly int _hitTarget;
+        private readonly int _ammoFlags;
         private readonly Random _rng = new Random(1337);
         private double _time;
 
-        public SaS1SpellHost(Character c, Vector2 location, Vector2 straj, int castInstanceId = -1, int hitTarget = -1)
+        public SaS1SpellHost(Character c, Vector2 location, Vector2 straj, int castInstanceId = -1, int hitTarget = -1, int ammoFlags = 10)
         {
             _c = c;
             _location = location;
             _castInstanceId = castInstanceId;
             _hitTarget = hitTarget;
+            _ammoFlags = ammoFlags;
             try
             {
                 _straj = c.trigs.GetSteeredSTraj(c) * new Vector2(1f, -1f);
@@ -310,6 +312,59 @@ namespace SaS1Resalter
                     {
                         var sound = ArgStr(args, 0);
                         if (!string.IsNullOrEmpty(sound)) Sound.Play3DSound(sound, _c.loc, 0);
+                        return Val.Bool(true);
+                    }
+                case "ammo_flags":
+                    return Val.Number(_ammoFlags);
+                case "spawn_arrow":
+                    {
+                        var x = (float)ArgNum(args, 0);
+                        var y = (float)ArgNum(args, 1);
+                        var angle = (double)ArgNum(args, 2);
+                        var speed = (float)ArgNum(args, 3);
+                        var flags = args.Length > 4 ? (int)ArgNum(args, 4) : _ammoFlags;
+                        var rad = angle * Math.PI / 180.0;
+                        var dir = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad));
+                        ParticleManager.AddNormalParticle(11, new Vector2(x, y), dir * speed, 0f, 0f, flags, _c.ID);
+                        return Val.Bool(true);
+                    }
+                case "respawn_x":
+                case "respawn_y":
+                    {
+                        var player = _c.GetPlayer();
+                        var loc = player != null ? player.respawnLoc : _c.loc;
+                        return Val.Number(name == "respawn_x" ? loc.X : loc.Y);
+                    }
+                case "expunge_enchant":
+                    {
+                        try
+                        {
+                            var reset = _c.buffs.GetType().GetMethod(
+                                "ResetSingleBuff",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                            );
+                            if (reset != null)
+                            {
+                                for (int i = 8; i <= 13; i++) reset.Invoke(_c.buffs, new object[] { i });
+                            }
+                        }
+                        catch { }
+                        return Val.Bool(true);
+                    }
+                case "apply_defiled":
+                    {
+                        var x = (float)ArgNum(args, 0);
+                        var y = (float)ArgNum(args, 1);
+                        var radius = (float)ArgNum(args, 2);
+                        var seconds = (float)ArgNum(args, 3);
+                        var center = new Vector2(x, y);
+                        foreach (int id in EnemyIds())
+                        {
+                            var e = CharacterAt(id);
+                            if (e == null) continue;
+                            if ((e.loc - center).LengthSquared() <= radius * radius)
+                                DefiledFlaskState.Apply(e, seconds);
+                        }
                         return Val.Bool(true);
                     }
                 default:

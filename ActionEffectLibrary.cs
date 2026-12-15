@@ -43,6 +43,12 @@ namespace SaS1Resalter
             return null;
         }
 
+        public static SpellScriptDef GetBuiltinScript(string effectName)
+        {
+            SpellScriptDef script;
+            return TryBuiltin(effectName, out script) ? script : null;
+        }
+
         private static string ReadEffect(string file, string rootKey, string fieldKey, string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
@@ -218,6 +224,89 @@ namespace SaS1Resalter
                 Projectile("starfall", 400),
                 Area(150, 15, "arcane")
             );
+            map["bellreturn"] = Script(
+                "builtin_item_bell_return",
+                Call("play_sound", Str("bell")),
+                Call("teleport", HostCall("respawn_x"), HostCall("respawn_y"))
+            );
+            map["bottlemsg"] = Script("builtin_item_bottle_msg", Call("play_sound", Str("bottle")));
+            map["bloodpot"] = Script(
+                "builtin_item_blood_pot",
+                Call(
+                    "damage_area",
+                    HostCall("cast_x"),
+                    HostCall("cast_y"),
+                    Num(140),
+                    Num(10),
+                    Str("arcane")
+                ),
+                Call(
+                    "apply_defiled",
+                    HostCall("cast_x"),
+                    HostCall("cast_y"),
+                    Num(140),
+                    Num(30)
+                )
+            );
+            map["waterpot"] = Script(
+                "builtin_item_water_pot",
+                Call("play_sound", Str("splash")),
+                Area(120, 8, "holy")
+            );
+            map["firepot"] = Script(
+                "builtin_item_fire_pot",
+                Projectile("firepot", 600),
+                Area(100, 10, "fire")
+            );
+            map["grenado"] = Script(
+                "builtin_item_grenado",
+                Projectile("grenade", 500),
+                Area(120, 15, "blunt")
+            );
+            map["litpod"] = Script(
+                "builtin_item_lit_pod",
+                Projectile("lit_storm", 700),
+                Area(80, 8, "lightning")
+            );
+            map["firedagger"] = Script("builtin_item_fire_dagger", Projectile("bolt", 1200));
+            map["poisondagger"] = Script("builtin_item_poison_dagger", Projectile("bolt", 1200));
+            map["creedpoisondagger"] = Script("builtin_item_creed_poison_dagger", Projectile("bolt", 1200));
+            map["dagger"] = Script("builtin_item_dagger", Projectile("bolt", 1200));
+            map["flyingaxe"] = Script("builtin_item_flying_axe", Projectile("bolt", 1000));
+            map["firestar"] = Script("builtin_item_fire_star", Projectile("fireball", 900));
+            map["potato"] = Script("builtin_item_potato", Projectile("bolt", 1000));
+            map["expungeenchant"] = Script("builtin_item_expunge_enchant", Call("expunge_enchant"));
+            foreach (var ammoName in new[]
+            {
+                "arrow", "arrowfire", "arrowpoison", "arrowsteel",
+                "bolt", "boltfire", "boltpoison", "darkarrows",
+                "flintshot", "flintshotlit", "flintshotpoison",
+            })
+            {
+                map[ammoName] = Script(
+                    "builtin_ammo_" + ammoName,
+                    Call(
+                        "spawn_arrow",
+                        HostCall("cast_x"),
+                        HostCall("cast_y"),
+                        HostCall("aim_angle"),
+                        Num(1200),
+                        HostCall("ammo_flags")
+                    )
+                );
+            }
+            map["dragonfire"] = Script("builtin_dragon_fire", Projectile("great_fireball", 800));
+            map["wildfire"] = Script("builtin_wild_fire", Projectile("great_fireball", 800));
+            map["litball"] = Script("builtin_lit_ball", Projectile("lit_storm", 700));
+            map["litbarrage"] = Script("builtin_lit_barrage", Projectile("lit_storm", 800));
+            map["litstorm"] = Script("builtin_lit_storm", Projectile("great_storm", 600));
+            map["flamebarrage"] = Script("builtin_flame_barrage", Projectile("fireball", 900));
+            map["darkreach"] = Script("builtin_dark_reach", Projectile("seeker", 800));
+            map["flameguardian"] = Script("builtin_flame_guardian", Projectile("fireball", 700));
+            map["flameorbiters"] = Script("builtin_flame_orbiters", Projectile("fireball", 500));
+            map["holyorbiters"] = Script("builtin_holy_orbiters", Projectile("bolt", 500));
+            map["guardianblade"] = Script("builtin_guardian_blade", Projectile("bolt", 800));
+            map["staticgeist"] = Script("builtin_static_geist", Projectile("lit_storm", 600));
             return map;
         }
     }

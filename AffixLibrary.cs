@@ -145,6 +145,28 @@ namespace SaS1Resalter
             }
         }
 
+        public static string ItemProperty(string itemName, string eid)
+        {
+            if (string.IsNullOrEmpty(itemName) || string.IsNullOrEmpty(eid)) return null;
+            RefreshItemAffixes();
+            List<AffixRow> rows;
+            lock (Gate)
+            {
+                if (!_itemAffixes.TryGetValue(itemName, out rows) || rows == null) return null;
+            }
+            foreach (var row in rows)
+            {
+                if (row == null) continue;
+                if (
+                    string.Equals(row.Eid, eid, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(row.Property)
+                    && row.Property != "0"
+                )
+                    return row.Property;
+            }
+            return null;
+        }
+
         public static Dictionary<string, double> ItemTotals(string itemName, Character c)
         {
             if (string.IsNullOrEmpty(itemName)) return Empty;

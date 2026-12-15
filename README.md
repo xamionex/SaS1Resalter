@@ -90,13 +90,24 @@ If an override is missing, the original game file is used. Game files are never 
   such as attack speed, reach, crits, charge animation/release, stagger recovery and
   ON_FALL_NO_DEATH still have no dedicated hooks.
 - Action effects: `ActionEffectLibrary.cs` reads `action_effect` from `spell_defs.json` and
-  `fields.actionEffect` from `item_ext.json` and maps built-in names (LitBolt, LitBoltSingle,
-  LitArc, FlashFire, FireBall, DarkCoil, DarkCoilSingle, DarkSwarm, DarkSwarmSingle,
-  PoisonGas, PoisonGasInstant, HolyRay, Revive plus Sip, Crush, Eat, Rub, Enchant, Stomp,
-  CallingHorn, WillHorn, CoopBell, Torch, EggWrath, CrystalSphere) to script definitions run
-  by the existing cast ScriptVm host. Unknown names or missing files fall back to vanilla
-  spell/item behavior. Pending hooks: ammo, throwing items, weapon arts, bow charge release
-  and the remaining consumable action names.
+  `fields.actionEffect` from `item_ext.json` and maps built-in names to script definitions run
+  by the existing cast ScriptVm host. Magic built-ins: LitBolt, LitBoltSingle, LitArc,
+  FlashFire, FireBall, DarkCoil, DarkCoilSingle, DarkSwarm, DarkSwarmSingle, PoisonGas,
+  PoisonGasInstant, HolyRay, Revive, LitBall, LitBarrage, LitStorm, DragonFire, WildFire,
+  FlameBarrage, DarkReach, FlameGuardian, FlameOrbiters, HolyOrbiters, GuardianBlade,
+  StaticGeist. Consumable and thrown built-ins: Sip, Crush, Eat, Rub, Enchant, Expunge_Enchant,
+  Stomp, CallingHorn, WillHorn, CoopBell, Torch, EggWrath, CrystalSphere, BellReturn,
+  BOTTLE_MSG, BloodPot, WaterPot, FirePot, Grenado, LitPod, FireDagger, PoisonDagger,
+  CreedPoisonDagger, Dagger, FlyingAxe, FireStar, Potato. Ammo action effects (Arrow,
+  ArrowFire, ArrowPoison, ArrowSteel, Bolt, BoltFire, BoltPoison, DarkArrows, FlintShot,
+  FlintShotLit, FlintShotPoison) run from `ActionEffectHooks.cs`, consume the ammo slot like
+  vanilla and spawn the arrow with the ammo flags. Thrown items use the void FireUseItem hook.
+  Weapon arts trigger from BLOCK_LIGHT_ART and BLOCK_STRONG_ART affix properties on
+  block plus light/strong with a 400 ms cooldown. Bow charge release triggers
+  ON_CHARGE_RELEASE_THROW_PROJECTILE through the same affix property path. Unknown names or
+  missing files fall back to vanilla spell/item behavior and log once. Pending details: ammo
+  elemental/status extras beyond the item flags, physical lobbed projectile timing for thrown
+  items, weapon art animation override and Icon_N consumable overlays.
 - `ValueExpr.cs` implements the shared Desalinated value expression parser and evaluator used
   by both loaders and verified against the shared JSON fixture.
 - `tests/RulesVectors` runs the affix stacking fixture and the rules library checks on net8.
