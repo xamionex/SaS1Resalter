@@ -31,6 +31,7 @@ namespace SaS1Resalter
             RuntimeReloadPatch.Init();
             SpellScriptLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             SpellAssetLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
+            SidecarConfigLoader.Configure(OverrideRoot, msg => Instance.Log.LogWarning(msg));
             SkillTreeExtLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             CharacterClassLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
 
