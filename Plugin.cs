@@ -30,6 +30,7 @@ namespace SaS1Resalter
             UpgradeRules.Init();
             RuntimeReloadPatch.Init();
             SpellScriptLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
+            SpellAssetLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             SkillTreeExtLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             CharacterClassLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
 

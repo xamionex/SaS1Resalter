@@ -195,6 +195,8 @@ namespace SaS1Resalter
                 case "spawn_projectile":
                     {
                         var kind = ArgStr(args, 0);
+                        if (!IsKnownProjectileKind(kind))
+                            SpellAssetLibrary.WarnOnce("kind:" + kind, "[SpellScript] Unknown projectile kind '" + kind + "', using fallback");
                         var x = ArgNum(args, 1);
                         var y = ArgNum(args, 2);
                         var angle = ArgNum(args, 3);
@@ -215,10 +217,13 @@ namespace SaS1Resalter
                     }
                 case "spawn_effect":
                     {
+                        var kind = ArgStr(args, 0);
                         var x = ArgNum(args, 1);
                         var y = ArgNum(args, 2);
                         var angle = ArgNum(args, 3);
                         var scale = ArgNum(args, 4);
+                        if (SpellAssetLibrary.TrySpawnEffect(kind, (float)x, (float)y, (float)angle, (float)scale, _c.ID))
+                            return Val.Bool(true);
                         ParticleManager.AddAdditiveParticle(
                             1,
                             new Vector2((float)x, (float)y),
@@ -407,6 +412,34 @@ namespace SaS1Resalter
                 case "holy": return 8;
                 case "arcane": return 9;
                 default: return 3;
+            }
+        }
+
+        private static bool IsKnownProjectileKind(string kind)
+        {
+            switch ((kind ?? "").ToLowerInvariant())
+            {
+                case "fire_orb":
+                case "fireball":
+                case "bolt":
+                case "great_bolt":
+                case "great_fireball":
+                case "storm":
+                case "lit_storm":
+                case "great_storm":
+                case "poison_gas":
+                case "poison_gas_instant":
+                case "revive":
+                case "starfall":
+                case "seeker":
+                case "lobbed":
+                case "firepot":
+                case "grenade":
+                case "magic_ranged":
+                case "runic":
+                    return true;
+                default:
+                    return false;
             }
         }
 
