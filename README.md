@@ -38,7 +38,10 @@ If an override is missing, the original game file is used. Game files are never 
   pixel cells.
 - `spell_defs.json` and `spell_scripts.json` bind custom or edited spells to scripts. The cast
   hook runs `CharTrigSpells.TryTrigs` script events and keeps the vanilla path for unbound spells.
-  Invalid files are logged and the previous valid data is kept.
+  Cast scripts run `cast` synchronously, schedule `tick` and `expire` while the caster is alive,
+  and run `hit` once per cast and enemy when a cast-owned projectile, effect or direct damage
+  command hits an enemy (`hit_target()` returns that enemy id). Invalid files are logged and the
+  previous valid data is kept.
 - PNG overrides and the custom atlas use the managed PNG decoder with premultiplied alpha, so
   semi-transparent edges match the vanilla sprite batches.
 - The texture hook is a postfix on FNA `Texture2DReader.Read`. The vanilla read consumes the XNB

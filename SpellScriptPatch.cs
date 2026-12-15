@@ -78,12 +78,23 @@ namespace SaS1Resalter
                     Plugin.Instance.Log.LogWarning("[SpellScript] Could not read spell cost: " + ex.Message);
                 }
 
-                var host = new SaS1SpellHost(c, location, straj);
-                if (graphScript != null)
-                    new GraphVm(graphScript, host).RunEvent("cast");
-                else
-                    new ScriptVm(legacyScript, host).RunEvent("cast");
-                SpellEventPatch.Register(c, graphScript, legacyScript);
+                int castInstance = SpellEventPatch.BeginCast(c, graphScript, legacyScript);
+                var host = new SaS1SpellHost(c, location, straj, castInstance);
+                try
+                {
+                    SpellEventPatch.RunEvent(castInstance, () =>
+                    {
+                        if (graphScript != null)
+                            new GraphVm(graphScript, host).RunEvent("cast");
+                        else
+                            new ScriptVm(legacyScript, host).RunEvent("cast");
+                    });
+                }
+                catch
+                {
+                    SpellEventPatch.Remove(castInstance);
+                    throw;
+                }
 
                 if (cost > 0f)
                 {
@@ -114,13 +125,17 @@ namespace SaS1Resalter
         private readonly Character _c;
         private readonly Vector2 _location;
         private readonly Vector2 _straj;
+        private readonly int _castInstanceId;
+        private readonly int _hitTarget;
         private readonly Random _rng = new Random(1337);
         private double _time;
 
-        public SaS1SpellHost(Character c, Vector2 location, Vector2 straj)
+        public SaS1SpellHost(Character c, Vector2 location, Vector2 straj, int castInstanceId = -1, int hitTarget = -1)
         {
             _c = c;
             _location = location;
+            _castInstanceId = castInstanceId;
+            _hitTarget = hitTarget;
             try
             {
                 _straj = c.trigs.GetSteeredSTraj(c) * new Vector2(1f, -1f);
@@ -146,7 +161,7 @@ namespace SaS1Resalter
                 case "aim_angle":
                     return Val.Number(Math.Atan2(_straj.Y, _straj.X) * 180.0 / Math.PI);
                 case "time": return Val.Number(_time);
-                case "hit_target": return Val.Number(-1);
+                case "hit_target": return Val.Number(_hitTarget);
                 case "enemy_list":
                     {
                         var ids = new List<Val>();
@@ -376,6 +391,7 @@ namespace SaS1Resalter
             {
                 for (int i = 0; i < HitManager.hVal.Length; i++) HitManager.hVal[i] = 0f;
             }
+            SpellEventPatch.NotifyDirectHit(_castInstanceId, target.ID);
         }
 
         private static int ElementIndex(string element)
