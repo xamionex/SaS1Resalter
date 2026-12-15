@@ -24,6 +24,9 @@ If an override is missing, the original game file is used. Game files are never 
   node name or `name@index` for duplicate names. A `name@index` key targets one node and wins
   over a plain name key. Max level overrides (including the extended Vitality and Luck max of 5)
   are applied to the loaded tree; per-rank affixes are validated and cached for the affix engine.
+- Extended skill node types 33 (Vitality) and 34 (Luck) update runtime stats without changing
+  the save format. 4 starting class skills and 6 creed item slots are not stored because the
+  save has 2 class unlock slots and 4 creed unlock rows per creed.
 - `upgrade_rules.txt` overrides per-level upgrade materials, counts and salt costs.
 - `textures/<name>.png` overrides a texture by name.
 - `textures/custom_items.png` provides icons for custom items. It is a 32-column atlas of 128
