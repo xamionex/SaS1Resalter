@@ -27,6 +27,10 @@ If an override is missing, the original game file is used. Game files are never 
 - Extended skill node types 33 (Vitality) and 34 (Luck) update runtime stats without changing
   the save format. 4 starting class skills and 6 creed item slots are not stored because the
   save has 2 class unlock slots and 4 creed unlock rows per creed.
+- `rules/charclass.json` overrides the 8 starting classes (localized titles, armor, two
+  loadouts, 6 consumable and incantation slots, 4 rings, two starting skills and starting
+  level). The loader applies it after `ClassCatalog.Init`, keeps vanilla classes when the file
+  is missing or invalid, and reloads it from the main menu.
 - `upgrade_rules.txt` overrides per-level upgrade materials, counts and salt costs.
 - `textures/<name>.png` overrides a texture by name.
 - `textures/custom_items.png` provides icons for custom items. It is a 32-column atlas of 128

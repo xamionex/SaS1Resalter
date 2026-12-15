@@ -8,6 +8,7 @@ using Microsoft.Xna.Framework;
 using MonsterEdit.monsters;
 using ProjectTower;
 using ProjectTower.gamestate;
+using ProjectTower.player;
 using SkillTreeEdit.skilltree;
 
 namespace SaS1Resalter
@@ -24,6 +25,7 @@ namespace SaS1Resalter
         private static FileSystemWatcher _dialogWatcher;
         private static FileSystemWatcher _skillTreeWatcher;
         private static FileSystemWatcher _skillTreeExtWatcher;
+        private static FileSystemWatcher _characterClassWatcher;
 
         private static readonly Type GameModeMgrType = AccessTools.TypeByName(
             "ProjectTower.config.GameModeMgr"
@@ -53,6 +55,8 @@ namespace SaS1Resalter
                 Directory.CreateDirectory(Path.Combine(root, "skilltree", "data", "classic"));
                 Directory.CreateDirectory(Path.Combine(root, "skilltree", "data", "enhanced"));
                 Directory.CreateDirectory(Path.Combine(root, "textures"));
+                var rulesDir = Path.Combine(root, "rules");
+                Directory.CreateDirectory(rulesDir);
 
                 _lootWatcher = Watch(lootDir, "*.zlx",() => Plugin.PendingLootReload = true);
                 _monsterWatcher = Watch(monsterDir, "*.zox", () => Plugin.PendingMonsterReload = true);
@@ -62,6 +66,11 @@ namespace SaS1Resalter
                     root,
                     "skilltree_ext.json",
                     () => Plugin.PendingSkillTreeReload = true
+                );
+                _characterClassWatcher = Watch(
+                    rulesDir,
+                    "charclass.json",
+                    () => Plugin.PendingClassReload = true
                 );
 
                 Plugin.Instance.Log.LogInfo("[Reload] Watching " + root + " for catalog changes.");
@@ -120,6 +129,7 @@ namespace SaS1Resalter
                 && !Plugin.PendingMonsterReload
                 && !Plugin.PendingDialogReload
                 && !Plugin.PendingSkillTreeReload
+                && !Plugin.PendingClassReload
             )
                 return;
 
@@ -191,6 +201,22 @@ namespace SaS1Resalter
                     DialogMgr.classicDialog = oldClassic;
                     DialogMgr.enhancedDialog = oldEnhanced;
                     Plugin.Instance.Log.LogError("[Reload] Dialog reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingClassReload)
+            {
+                Plugin.PendingClassReload = false;
+                var oldClasses = ClassCatalog.startingClass;
+                try
+                {
+                    ClassCatalog.Init();
+                    Plugin.Instance.Log.LogInfo("[Reload] Character classes reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    ClassCatalog.startingClass = oldClasses;
+                    Plugin.Instance.Log.LogError("[Reload] Character classes reload failed: " + ex);
                 }
             }
 

@@ -19,6 +19,7 @@ namespace SaS1Resalter
         internal static bool PendingMonsterReload;
         internal static bool PendingDialogReload;
         internal static bool PendingSkillTreeReload;
+        internal static bool PendingClassReload;
 
         public override void Load()
         {
@@ -30,6 +31,7 @@ namespace SaS1Resalter
             RuntimeReloadPatch.Init();
             SpellScriptLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
             SkillTreeExtLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
+            CharacterClassLibrary.Configure(OverrideRoot, msg => Instance.Log.LogInfo(msg));
 
             HarmonyInstance.PatchAll();
             VerifyPatch(typeof(Game1), "Update", "postfix");
