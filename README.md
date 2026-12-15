@@ -43,6 +43,11 @@ If an override is missing, the original game file is used. Game files are never 
   tooltips. Missing entries keep the vanilla thresholds.
 - `ValueExpr.cs` implements the shared Desalinated value expression parser and evaluator used
   by both loaders and verified against the shared JSON fixture.
+- `rules/texturelist.json` and `textures/<file>.png` register custom textures at startup.
+  Entries with `sprite_reference` clone that vanilla sheet's sprite cells and type and add the
+  new texture name to the game texture dictionary before loot and monster catalogs load, so
+  weapons, armor, shields, monsters and scripts can draw custom PNG textures. Entries without
+  `sprite_reference` stay script-VFX textures.
 - `textures/<name>.png` overrides a texture by name.
 - `textures/custom_items.png` provides icons for custom items. It is a 32-column atlas of 128
   pixel cells.
