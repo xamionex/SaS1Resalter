@@ -17,7 +17,13 @@ folders. SaS1Resalter looks for a matching override under:
 
 If an override is missing, the original game file is used. Game files are never replaced.
 
-- Loot, monster, dialog, texture sheet and character overrides use the same relative paths.
+- Loot, monster, dialog, texture sheet, character and skill tree overrides use the same
+  relative paths: `skilltree/data/classic/skilltree.zsx` and
+  `skilltree/data/enhanced/skilltree.zsx`.
+- `skilltree_ext.json` stores per-node max level overrides and per-rank skill affixes keyed by
+  node name or `name@index` for duplicate names. A `name@index` key targets one node and wins
+  over a plain name key. Max level overrides (including the extended Vitality and Luck max of 5)
+  are applied to the loaded tree; per-rank affixes are validated and cached for the affix engine.
 - `upgrade_rules.txt` overrides per-level upgrade materials, counts and salt costs.
 - `textures/<name>.png` overrides a texture by name.
 - `textures/custom_items.png` provides icons for custom items. It is a 32-column atlas of 128
@@ -39,7 +45,7 @@ If an override is missing, the original game file is used. Game files are never 
 
 ## Hot reload
 
-- Loot, monster and dialog overrides reload when the game reaches the main menu.
+- Loot, monster, dialog and skill tree overrides reload when the game reaches the main menu.
 - A failed catalog parse restores the previous catalog instead of leaving an empty one.
 - Upgrade rules reload immediately.
 - Applying overrides while a save is loaded is not supported. Return to the main menu or restart.

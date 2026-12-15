@@ -8,6 +8,7 @@ using Microsoft.Xna.Framework;
 using MonsterEdit.monsters;
 using ProjectTower;
 using ProjectTower.gamestate;
+using SkillTreeEdit.skilltree;
 
 namespace SaS1Resalter
 {
@@ -21,6 +22,8 @@ namespace SaS1Resalter
         private static FileSystemWatcher _lootWatcher;
         private static FileSystemWatcher _monsterWatcher;
         private static FileSystemWatcher _dialogWatcher;
+        private static FileSystemWatcher _skillTreeWatcher;
+        private static FileSystemWatcher _skillTreeExtWatcher;
 
         private static readonly Type GameModeMgrType = AccessTools.TypeByName(
             "ProjectTower.config.GameModeMgr"
@@ -47,11 +50,19 @@ namespace SaS1Resalter
                 Directory.CreateDirectory(lootDir);
                 Directory.CreateDirectory(monsterDir);
                 Directory.CreateDirectory(dialogDir);
+                Directory.CreateDirectory(Path.Combine(root, "skilltree", "data", "classic"));
+                Directory.CreateDirectory(Path.Combine(root, "skilltree", "data", "enhanced"));
                 Directory.CreateDirectory(Path.Combine(root, "textures"));
 
                 _lootWatcher = Watch(lootDir, "*.zlx",() => Plugin.PendingLootReload = true);
                 _monsterWatcher = Watch(monsterDir, "*.zox", () => Plugin.PendingMonsterReload = true);
                 _dialogWatcher = Watch(dialogDir, "*.zdx", () => Plugin.PendingDialogReload = true);
+                _skillTreeWatcher = WatchSkillTree(root);
+                _skillTreeExtWatcher = Watch(
+                    root,
+                    "skilltree_ext.json",
+                    () => Plugin.PendingSkillTreeReload = true
+                );
 
                 Plugin.Instance.Log.LogInfo("[Reload] Watching " + root + " for catalog changes.");
             }
@@ -76,6 +87,30 @@ namespace SaS1Resalter
             return watcher;
         }
 
+        private static FileSystemWatcher WatchSkillTree(string root)
+        {
+            // Watch the stable override root recursively and only react to skilltree .zsx files.
+            // Apply replaces the loader/skilltree directory, so watching that subdirectory would
+            // lose the watcher after the first Apply.
+            var watcher = new FileSystemWatcher(root, "*.zsx")
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
+                IncludeSubdirectories = true,
+                EnableRaisingEvents = true,
+            };
+            Action<FileSystemEventArgs> handler = args =>
+            {
+                var path = (args.FullPath ?? "").Replace('\\', '/');
+                if (path.IndexOf("/skilltree/", StringComparison.OrdinalIgnoreCase) >= 0)
+                    Plugin.PendingSkillTreeReload = true;
+            };
+            watcher.Changed += (_, args) => handler(args);
+            watcher.Created += (_, args) => handler(args);
+            watcher.Deleted += (_, args) => handler(args);
+            watcher.Renamed += (_, args) => handler(args);
+            return watcher;
+        }
+
         [HarmonyPatch(typeof(Game1), "Update", typeof(GameTime))]
         [HarmonyPostfix]
         private static void Game1UpdatePostfix()
@@ -84,6 +119,7 @@ namespace SaS1Resalter
                 !Plugin.PendingLootReload
                 && !Plugin.PendingMonsterReload
                 && !Plugin.PendingDialogReload
+                && !Plugin.PendingSkillTreeReload
             )
                 return;
 
@@ -155,6 +191,33 @@ namespace SaS1Resalter
                     DialogMgr.classicDialog = oldClassic;
                     DialogMgr.enhancedDialog = oldEnhanced;
                     Plugin.Instance.Log.LogError("[Reload] Dialog reload failed: " + ex);
+                }
+            }
+
+            if (Plugin.PendingSkillTreeReload)
+            {
+                Plugin.PendingSkillTreeReload = false;
+                SkillNode[] oldNodes = SkillTree.nodes;
+                SkillNode[] oldClassic = SkillTree.classicNodes;
+                SkillNode[] oldEnhanced = SkillTree.enhancedNodes;
+                SkillImg[] oldImgs = SkillTree.imgs;
+                try
+                {
+                    bool wasClassic = oldNodes != null && ReferenceEquals(oldNodes, oldClassic);
+                    SkillTree.Init();
+                    SkillTree.nodes = wasClassic
+                        ? SkillTree.classicNodes
+                        : SkillTree.enhancedNodes;
+                    SkillTreeExtLibrary.ApplyToTree();
+                    Plugin.Instance.Log.LogInfo("[Reload] Skill tree reloaded.");
+                }
+                catch (Exception ex)
+                {
+                    SkillTree.nodes = oldNodes;
+                    SkillTree.classicNodes = oldClassic;
+                    SkillTree.enhancedNodes = oldEnhanced;
+                    SkillTree.imgs = oldImgs;
+                    Plugin.Instance.Log.LogError("[Reload] Skill tree reload failed: " + ex);
                 }
             }
         }
