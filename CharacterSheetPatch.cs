@@ -696,7 +696,14 @@ namespace SaS1Resalter
         )
         {
             var globals = RulesLibrary.Globals;
-            if (globals.IsEmpty || !globals.Has("defenseRules", "ArmorDefenseDivisor")) return true;
+            var targetCharacter = RulesAccess.CharStatsCharacter(__instance);
+            bool hasDefenseDivisor =
+                !globals.IsEmpty && globals.Has("defenseRules", "ArmorDefenseDivisor");
+            bool hasDefiledResist =
+                !globals.IsEmpty
+                && DefiledFlaskState.IsDefiled(targetCharacter)
+                && globals.Has("defiledFlaskRules", "DefiledResistFactor");
+            if (!hasDefenseDivisor && !hasDefiledResist) return true;
             float divisor = globals.Number("defenseRules", "ArmorDefenseDivisor", 200f);
             float num = 0f;
             switch (damageType)
@@ -723,7 +730,7 @@ namespace SaS1Resalter
                     num = __instance.GetDefense(6);
                     break;
             }
-            var c = RulesAccess.CharStatsCharacter(__instance);
+            var c = targetCharacter;
             if (c != null)
             {
                 if (c.equipment.active && c.buffs.GetProtect()) num *= 2f;
@@ -731,6 +738,11 @@ namespace SaS1Resalter
                 {
                     if (num > 0f) num = 0f;
                     if (!RulesAccess.IsEnhanced()) damage *= 1.25f;
+                }
+                if (hasDefiledResist)
+                {
+                    float resist = globals.Number("defiledFlaskRules", "DefiledResistFactor", 0f);
+                    num *= Math.Max(0f, 1f - resist);
                 }
             }
             float reduction = num / (num + divisor);

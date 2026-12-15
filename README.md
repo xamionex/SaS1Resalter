@@ -48,15 +48,28 @@ If an override is missing, the original game file is used. Game files are never 
   cap checks and salt table), upgrade toggles and MaxItemRank, Wounds_DamageRatio,
   Wounds_MaximumHP, Fatigue_StaminaRatio, Fatigue_MaxSP, StaminaCanGoNegative, run speed base
   and equip factor, roll weight thresholds, Melee_DamageRatio, Death_GoldLossRatio, respawn
-  starting/default locations, fall_Pain/fall_LedgePain/fall_GreaterPain and
-  items.DisableTwohandStaggerBoost. Pending hooks: skillTree.ClassSkillsGiveStats,
-  items.DisableTwohandStrengthBoost, block rules, shield defense and dodge/jump/dart brand
-  stamina costs, stamina regen constants, bow charge and charge stagger, stagger ratios,
-  sanctuary counts and fall_DeathAltPain.
+  starting/default locations, fall_Pain/fall_LedgePain/fall_GreaterPain,
+  items.DisableTwohandStaggerBoost, items.DisableTwohandStrengthBoost,
+  blockRules.BlockStaggerStaminaMultiplier and BlockBaseStaminaCost, stamina Regen,
+  Regen_EquipFactor, Regen_BlockMultiplier, Regen_PauseFactor and Cost_DodgeRoll,
+  Cost_Jump, Cost_BlockJump, Cost_DartBrand, charge Melee_StaggerRatio, Melee_StaggerBonus
+  and Melee_ShieldBreakerPoiseBonus, Bow_BowsUseChargeup and Bow_DamageRatio,
+  stagger.Stagger_KnockbackRatio, sanctuary RedPotions, BluePotions, CreedItemOne through
+  CreedItemFour and NPCSanctuaryMultiplier. Pending hooks: skillTree.ClassSkillsGiveStats,
+  block damage/stamina absorption, shield defense, directional and armor block rules,
+  BlockStaminaRegenPause, Bow_ArrowDistanceRatio, Bow_BowAimDurationRatio,
+  Melee_StaminaRatio, Stagger_DurationRatio, Stagger_BigHitPoiseRatio,
+  Stagger_BigHitWeightRatio, stagger monster decay/duration rules and fall_DeathAltPain.
 - `rules/globals.json` overrides global combat rules. Wired runtime fields:
-  defenseRules.ArmorDefenseDivisor (damage reduction) and defenseRules.ArmorPoiseDivisor
-  (shield poise). Pending hooks: damage variance, BuffsIgnoreBlock, enemy evade, enemy stagger
-  reset, defiled flask and poison/fire/lightning/arcane damage rules.
+  defenseRules.ArmorDefenseDivisor (damage reduction), defenseRules.ArmorPoiseDivisor
+  (shield poise), UseEnemyEvade/MaxEvadeChance (enemy damage skip), damageRules
+  UsePlayerWeaponVariance (+/-10 percent assumption), UseEnemyDamageVariance,
+  EnemyAtkVariance_Val, defiledFlaskRules DefiledBonusDamageRatio and DefiledResistFactor,
+  fireDamageRules FireBurstDamRatio_Val and FireDotRatio_Val, lightningDamageRules
+  LitBurstDamRatio_Val, LitDotRatio_Val and LitDrainStaminaRatio_Val, and
+  poisonDamageRules.PoisonDotRatio_Val. Pending hooks: BuffsIgnoreBlock, poison buildup,
+  burst and duration, fire duration and bonus wounds, lightning duration, arcane damage
+  rules and stagger monster duration/decay.
 - `rules/hitstable.json` overrides per-trigger hit rows keyed by trigger name. Wired values:
   damagePercent (melee damage scale correction), staggerAdd (melee poise scale correction),
   staminaCost, staminaCostOneHand and staminaRegenFreeze (CharTrigs trigger values). The

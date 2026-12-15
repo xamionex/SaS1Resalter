@@ -40,6 +40,16 @@ namespace SaS1Resalter
             typeof(PlayerStats),
             "GetMP"
         );
+        private static readonly MethodInfo RandFloatMethod = AccessTools.Method(
+            AccessTools.TypeByName("ProjectTower.Rand"),
+            "GetRandomFloat",
+            new[] { typeof(float), typeof(float) }
+        );
+        private static readonly MethodInfo RandChanceMethod = AccessTools.Method(
+            AccessTools.TypeByName("ProjectTower.Rand"),
+            "CoinToss",
+            new[] { typeof(float) }
+        );
         private static readonly Type GameModeMgrType = AccessTools.TypeByName(
             "ProjectTower.config.GameModeMgr"
         );
@@ -167,6 +177,40 @@ namespace SaS1Resalter
         public static float PoiseDivisor()
         {
             return RulesLibrary.Globals.Number("defenseRules", "ArmorPoiseDivisor", 40f);
+        }
+
+        public static bool AllowTwoHandStrength(bool twoHanded)
+        {
+            return twoHanded
+                && !RulesLibrary.CharacterSheet.Bool("items", "DisableTwohandStrengthBoost", false);
+        }
+
+        public static float RandFloat(float min, float max)
+        {
+            if (RandFloatMethod == null) return (min + max) * 0.5f;
+            try
+            {
+                return (float)RandFloatMethod.Invoke(null, new object[] { min, max });
+            }
+            catch
+            {
+                return (min + max) * 0.5f;
+            }
+        }
+
+        public static bool RandChance(float chance)
+        {
+            if (chance <= 0f) return false;
+            if (chance >= 1f) return true;
+            if (RandChanceMethod == null) return false;
+            try
+            {
+                return (bool)RandChanceMethod.Invoke(null, new object[] { chance });
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }

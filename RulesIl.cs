@@ -170,12 +170,7 @@ namespace SaS1Resalter
             foreach (var instruction in source)
             {
                 int operand;
-                if (
-                    (instruction.opcode == OpCodes.Ldc_I4
-                        || instruction.opcode == OpCodes.Ldc_I4_S)
-                    && TryIntOperand(instruction.operand, out operand)
-                    && operand == value
-                )
+                if (IsIntConstant(instruction, out operand) && operand == value)
                 {
                     result.Add(CloneWith(instruction, OpCodes.Call, getter));
                     replaced++;
@@ -198,6 +193,150 @@ namespace SaS1Resalter
                         + value
                         + " constant(s), found "
                         + replaced
+                );
+                return source;
+            }
+            return result;
+        }
+
+        public static bool IsIntConstant(CodeInstruction instruction, out int value)
+        {
+            var op = instruction.opcode;
+            if (op == OpCodes.Ldc_I4_M1) { value = -1; return true; }
+            if (op == OpCodes.Ldc_I4_0) { value = 0; return true; }
+            if (op == OpCodes.Ldc_I4_1) { value = 1; return true; }
+            if (op == OpCodes.Ldc_I4_2) { value = 2; return true; }
+            if (op == OpCodes.Ldc_I4_3) { value = 3; return true; }
+            if (op == OpCodes.Ldc_I4_4) { value = 4; return true; }
+            if (op == OpCodes.Ldc_I4_5) { value = 5; return true; }
+            if (op == OpCodes.Ldc_I4_6) { value = 6; return true; }
+            if (op == OpCodes.Ldc_I4_7) { value = 7; return true; }
+            if (op == OpCodes.Ldc_I4_8) { value = 8; return true; }
+            if (op == OpCodes.Ldc_I4 || op == OpCodes.Ldc_I4_S)
+                return TryIntOperand(instruction.operand, out value);
+            value = 0;
+            return false;
+        }
+
+        public static IEnumerable<CodeInstruction> ReplaceFloatOccurrencesWithGetters(
+            IEnumerable<CodeInstruction> instructions,
+            float value,
+            MethodInfo[] getters,
+            int expectedOccurrences
+        )
+        {
+            var source = new List<CodeInstruction>(instructions);
+            if (getters == null || getters.Length == 0) return source;
+            var result = new List<CodeInstruction>(source.Count);
+            int occurrence = 0;
+            foreach (var instruction in source)
+            {
+                float operand;
+                if (
+                    instruction.opcode == OpCodes.Ldc_R4
+                    && instruction.operand is float
+                    && Math.Abs((operand = (float)instruction.operand) - value) < 0.00001f
+                )
+                {
+                    var getter = occurrence < getters.Length ? getters[occurrence] : null;
+                    occurrence++;
+                    if (getter != null)
+                    {
+                        result.Add(CloneWith(instruction, OpCodes.Call, getter));
+                        continue;
+                    }
+                }
+                result.Add(instruction);
+            }
+            if (expectedOccurrences >= 0 && occurrence != expectedOccurrences)
+            {
+                Plugin.Instance?.Log.LogWarning(
+                    "[Rules] Expected "
+                        + expectedOccurrences
+                        + " float "
+                        + value
+                        + " constant(s), found "
+                        + occurrence
+                );
+                return source;
+            }
+            return result;
+        }
+
+        public static IEnumerable<CodeInstruction> ReplaceFloatOccurrenceWithGetter(
+            IEnumerable<CodeInstruction> instructions,
+            float value,
+            int occurrence,
+            MethodInfo getter
+        )
+        {
+            var source = new List<CodeInstruction>(instructions);
+            if (getter == null) return source;
+            var result = new List<CodeInstruction>(source.Count);
+            int seen = 0;
+            foreach (var instruction in source)
+            {
+                float operand;
+                if (
+                    instruction.opcode == OpCodes.Ldc_R4
+                    && instruction.operand is float
+                    && Math.Abs((operand = (float)instruction.operand) - value) < 0.00001f
+                )
+                {
+                    seen++;
+                    if (seen == occurrence)
+                    {
+                        result.Add(CloneWith(instruction, OpCodes.Call, getter));
+                        continue;
+                    }
+                }
+                result.Add(instruction);
+            }
+            if (seen < occurrence)
+            {
+                Plugin.Instance?.Log.LogWarning(
+                    "[Rules] Expected at least "
+                        + occurrence
+                        + " float "
+                        + value
+                        + " constant(s), found "
+                        + seen
+                );
+                return source;
+            }
+            return result;
+        }
+
+        public static IEnumerable<CodeInstruction> WrapArgLoadsWithCall(
+            IEnumerable<CodeInstruction> instructions,
+            int argIndex,
+            MethodInfo wrapper
+        )
+        {
+            var source = new List<CodeInstruction>(instructions);
+            if (wrapper == null) return source;
+            var result = new List<CodeInstruction>(source.Count);
+            int wrapped = 0;
+            foreach (var instruction in source)
+            {
+                if (ArgIndex(instruction) == argIndex)
+                {
+                    result.Add(instruction);
+                    result.Add(new CodeInstruction(OpCodes.Call, wrapper));
+                    wrapped++;
+                }
+                else
+                {
+                    result.Add(instruction);
+                }
+            }
+            if (wrapped == 0)
+            {
+                Plugin.Instance?.Log.LogWarning(
+                    "[Rules] Could not find argument "
+                        + argIndex
+                        + " loads to wrap for "
+                        + wrapper.Name
                 );
                 return source;
             }

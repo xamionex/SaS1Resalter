@@ -173,11 +173,11 @@ namespace SaS1Resalter.RulesVectors
                 Directory.CreateDirectory(rulesDir);
                 File.WriteAllText(
                     Path.Combine(rulesDir, "charactersheet.json"),
-                    "{\"schema_version\":1,\"groups\":{\"charStats\":{\"health\":125.0},\"scalingRules\":{\"CustomDualStatsOn\":true,\"Stats_TriWeaponSoftcap\":24.0},\"deathRespawn\":{\"Respawn_StartingLocation\":{\"X\":10.0,\"Y\":20.0}},\"charAffixes\":[{\"eid\":\"ADD_MAX_HP\",\"value\":\"7\",\"duration\":\"0\",\"property\":\"0\"}],\"formulas\":{\"CharFocusPool_Formula\":\"5*will + 20\"}}}"
+                    "{\"schema_version\":1,\"groups\":{\"charStats\":{\"health\":125.0},\"scalingRules\":{\"CustomDualStatsOn\":true,\"Stats_TriWeaponSoftcap\":24.0},\"blockRules\":{\"BlockStaggerStaminaMultiplier\":2.5,\"BlockBaseStaminaCost\":2.0},\"stamina\":{\"Cost_DodgeRoll\":45.0,\"Regen\":200.0},\"chargeAttacks\":{\"Bow_BowsUseChargeup\":true,\"Bow_DamageRatio\":2.5},\"stagger\":{\"Stagger_KnockbackRatio\":0.75},\"sanctuary\":{\"RedPotions\":4.0,\"NPCSanctuaryMultiplier\":0.2},\"items\":{\"DisableTwohandStrengthBoost\":true},\"deathRespawn\":{\"Respawn_StartingLocation\":{\"X\":10.0,\"Y\":20.0}},\"charAffixes\":[{\"eid\":\"ADD_MAX_HP\",\"value\":\"7\",\"duration\":\"0\",\"property\":\"0\"}],\"formulas\":{\"CharFocusPool_Formula\":\"5*will + 20\"}}}"
                 );
                 File.WriteAllText(
                     Path.Combine(rulesDir, "globals.json"),
-                    "{\"schema_version\":1,\"groups\":{\"defenseRules\":{\"ArmorDefenseDivisor\":250.0}}}"
+                    "{\"schema_version\":1,\"groups\":{\"defenseRules\":{\"ArmorDefenseDivisor\":250.0,\"UseEnemyEvade\":true},\"damageRules\":{\"UsePlayerWeaponVariance\":true,\"EnemyAtkVariance_Val\":0.2},\"defiledFlaskRules\":{\"DefiledBonusDamageRatio\":0.3},\"fireDamageRules\":{\"FireBurstDamRatio_Val\":0.8},\"poisonDamageRules\":{\"PoisonDotRatio_Val\":2.5}}}"
                 );
                 File.WriteAllText(
                     Path.Combine(rulesDir, "hitstable.json"),
@@ -194,6 +194,14 @@ namespace SaS1Resalter.RulesVectors
                 var context = new Dictionary<string, double> { { "will", 7 } };
                 Check(ref failures, Math.Abs(sheet.EvaluateFormula("CharFocusPool_Formula", context, 0) - 55) < 0.001, "formula evaluation");
                 Check(ref failures, Math.Abs(RulesLibrary.Globals.Number("defenseRules", "ArmorDefenseDivisor", 200f) - 250f) < 0.001f, "globals number");
+                Check(ref failures, Math.Abs(sheet.Number("blockRules", "BlockStaggerStaminaMultiplier", 2f) - 2.5f) < 0.001f, "block rule number");
+                Check(ref failures, Math.Abs(sheet.Number("stamina", "Cost_DodgeRoll", 40f) - 45f) < 0.001f, "stamina cost number");
+                Check(ref failures, sheet.Bool("chargeAttacks", "Bow_BowsUseChargeup", false), "bow charge bool");
+                Check(ref failures, Math.Abs(sheet.Number("sanctuary", "NPCSanctuaryMultiplier", 0.1f) - 0.2f) < 0.001f, "sanctuary multiplier");
+                Check(ref failures, sheet.Bool("items", "DisableTwohandStrengthBoost", false), "two hand toggle");
+                Check(ref failures, RulesLibrary.Globals.Bool("defenseRules", "UseEnemyEvade", false), "evade bool");
+                Check(ref failures, Math.Abs(RulesLibrary.Globals.Number("fireDamageRules", "FireBurstDamRatio_Val", 0.75f) - 0.8f) < 0.001f, "fire burst ratio");
+                Check(ref failures, Math.Abs(RulesLibrary.Globals.Number("poisonDamageRules", "PoisonDotRatio_Val", 2f) - 2.5f) < 0.001f, "poison dot ratio");
                 Check(ref failures, RulesLibrary.HitTable.HasOverrides && Math.Abs(RulesLibrary.HitTable.DamagePercent(0) - 150f) < 0.001f, "hit table reload");
 
                 File.WriteAllText(Path.Combine(rulesDir, "charactersheet.json"), "{ not json");
