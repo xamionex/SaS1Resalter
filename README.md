@@ -20,6 +20,9 @@ If an override is missing, the original game file is used. Game files are never 
 - Loot, monster, dialog, texture sheet, character and skill tree overrides use the same
   relative paths: `skilltree/data/classic/skilltree.zsx` and
   `skilltree/data/enhanced/skilltree.zsx`.
+- Skill tree background image layers are kept per variant. The loader captures the trailing
+  image blocks from both `skilltree.zsx` files and applies the active mode's array when the
+  game switches between Enhanced and Classic.
 - `skilltree_ext.json` stores per-node max level overrides and per-rank skill affixes keyed by
   node name or `name@index` for duplicate names. A `name@index` key targets one node and wins
   over a plain name key. Max level overrides (including the extended Vitality and Luck max of 5)

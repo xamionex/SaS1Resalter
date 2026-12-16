@@ -37,6 +37,7 @@ namespace SaS1Resalter
         [HarmonyPrefix]
         private static bool ReadTreePrefix()
         {
+            SkillTreeImageLibrary.BeginReadTree();
             try
             {
                 bool hasClassic = File.Exists(ClassicOverride);
@@ -56,6 +57,7 @@ namespace SaS1Resalter
                     hasEnhanced ? EnhancedOverride : "skilltree/data/enhanced/skilltree.zsx",
                     true
                 );
+                SkillTreeImageLibrary.CommitReadTree();
                 SkillTreeExtLibrary.ApplyToTree();
                 Plugin.Instance.Log.LogInfo("[SkillTreeOverride] skill tree override loaded.");
                 return false;
@@ -73,6 +75,16 @@ namespace SaS1Resalter
         [HarmonyPostfix]
         private static void ReadTreePostfix()
         {
+            try
+            {
+                SkillTreeImageLibrary.CommitReadTree();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Instance.Log.LogWarning(
+                    "[SkillTreeOverride] Background image apply failed: " + ex.Message
+                );
+            }
             try
             {
                 SkillTreeExtLibrary.ApplyToTree();
