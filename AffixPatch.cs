@@ -14,11 +14,18 @@ namespace SaS1Resalter
         [ThreadStatic]
         private static bool _evaluating;
 
+        private static int _lastErrorLog = -10000;
         private static readonly Dictionary<string, double> Empty = new Dictionary<string, double>();
+
+        public static bool IsEvaluating
+        {
+            get { return _evaluating; }
+        }
 
         public static Dictionary<string, double> For(Character c)
         {
-            if (c == null || _evaluating) return Empty;
+            if (c == null || c.playerIdx < 0 || c.stats == null || _evaluating) return Empty;
+            if (!AffixLibrary.MayHaveAffixes()) return Empty;
             _evaluating = true;
             try
             {
@@ -26,7 +33,12 @@ namespace SaS1Resalter
             }
             catch (Exception ex)
             {
-                Plugin.Instance?.Log.LogWarning("[Affix] evaluation failed: " + ex.Message);
+                int now = Environment.TickCount;
+                if (unchecked(now - _lastErrorLog) > 5000)
+                {
+                    _lastErrorLog = now;
+                    Plugin.Instance?.Log.LogWarning("[Affix] evaluation failed: " + ex.Message);
+                }
                 return Empty;
             }
             finally
@@ -54,7 +66,7 @@ namespace SaS1Resalter
             ref int __result
         )
         {
-            if (s < 0 || s > 5) return;
+            if (s < 0 || s > 5 || AffixValues.IsEvaluating) return;
             var c = RulesAccess.PlayerCharacter(RulesAccess.PlayerStatsPlayer(__instance));
             var totals = AffixValues.For(c);
             if (totals.Count == 0) return;
@@ -113,6 +125,7 @@ namespace SaS1Resalter
         private static void GetRunSpeedPostfix(CharUpdate __instance, ref float __result)
         {
             var c = RulesAccess.CharUpdateCharacter(__instance);
+            if (c == null || c.playerIdx < 0) return;
             var totals = AffixValues.For(c);
             if (totals.Count == 0) return;
             __result = (__result + (float)AffixRules.Get(totals, "ADD_RUNSPEED"))

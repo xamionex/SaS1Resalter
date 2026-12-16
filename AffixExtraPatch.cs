@@ -136,7 +136,7 @@ namespace SaS1Resalter
         {
             if (frameTime <= 0f) return;
             var c = RulesAccess.CharUpdateCharacter(__instance);
-            if (c == null || c.hp <= 0f) return;
+            if (c == null || c.playerIdx < 0 || c.hp <= 0f) return;
             var totals = AffixValues.For(c);
             if (totals.Count == 0) return;
             double hpRegen = AffixRules.Get(totals, "ADD_HP_REGEN");

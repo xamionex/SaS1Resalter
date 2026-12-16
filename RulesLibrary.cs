@@ -133,6 +133,21 @@ namespace SaS1Resalter
             }
             return list;
         }
+
+        public bool HasNonNoneAffix(string group)
+        {
+            var array = MiniJson.AsArray(MiniJson.Field(_groups, group));
+            if (array == null) return false;
+            foreach (var entry in array)
+            {
+                var obj = MiniJson.AsObject(entry);
+                if (obj == null) continue;
+                var eid = MiniJson.Str(MiniJson.Field(obj, "eid"), "NONE").Trim();
+                if (eid.Length > 0 && !string.Equals(eid, "NONE", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
     }
 
     internal sealed class HitRuleRow

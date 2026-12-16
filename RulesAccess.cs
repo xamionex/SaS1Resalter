@@ -10,18 +10,13 @@ namespace SaS1Resalter
 {
     /// <summary>
     /// Cached accessors for internal and private game members used by the rules and affix
-    /// patches. All lookups happen once so gameplay hooks do not reflect on every call.
+    /// patches. Delegates are created once so hot paths avoid reflection.
     /// </summary>
     internal static class RulesAccess
     {
         private static readonly MethodInfo MainPlayerMethod = AccessTools.Method(
             typeof(PlayerMgr),
             "GetMainPlayer"
-        );
-        private static readonly MethodInfo PlayerCharacterMethod = AccessTools.Method(
-            typeof(CharMgr),
-            "GetPlayerCharacter",
-            new[] { typeof(Player) }
         );
         private static readonly MethodInfo WeightPercMethod = AccessTools.Method(
             typeof(CharStats),
@@ -58,19 +53,6 @@ namespace SaS1Resalter
                 ? null
                 : AccessTools.Method(GameModeMgrType, "IsGameEnhanced");
 
-        public static readonly AccessTools.FieldRef<PlayerStats, Player> PlayerStatsPlayer =
-            AccessTools.FieldRefAccess<PlayerStats, Player>("p");
-        public static readonly AccessTools.FieldRef<CharStats, Character> CharStatsCharacter =
-            AccessTools.FieldRefAccess<CharStats, Character>("c");
-        public static readonly AccessTools.FieldRef<CharUpdate, Character> CharUpdateCharacter =
-            AccessTools.FieldRefAccess<CharUpdate, Character>("c");
-        public static readonly AccessTools.FieldRef<CharStatsAttackVals, Character> AttackValsCharacter =
-            AccessTools.FieldRefAccess<CharStatsAttackVals, Character>("c");
-        public static readonly AccessTools.FieldRef<CharUpdateDeath, Character> DeathCharacter =
-            AccessTools.FieldRefAccess<CharUpdateDeath, Character>("c");
-        public static readonly AccessTools.FieldRef<CharMovement, Character> MovementCharacter =
-            AccessTools.FieldRefAccess<CharMovement, Character>("c");
-
         private static readonly MethodInfo SetBuffMethod = AccessTools.Method(
             typeof(CharBuffs),
             "SetBuff",
@@ -97,42 +79,88 @@ namespace SaS1Resalter
             new[] { typeof(float), typeof(bool) }
         );
 
-        public static Player MainPlayer()
+        private static readonly Func<Player> MainPlayerFunc = MakeDelegate<Func<Player>>(MainPlayerMethod);
+        private static readonly Func<bool> IsEnhancedFunc = MakeDelegate<Func<bool>>(IsGameEnhancedMethod);
+        private static readonly Func<CharStats, InvLoot, float> WeightPercFunc =
+            MakeDelegate<Func<CharStats, InvLoot, float>>(WeightPercMethod);
+        private static readonly Func<PlayerStats, float> GetHPFunc =
+            MakeDelegate<Func<PlayerStats, float>>(GetHPMethod);
+        private static readonly Func<PlayerStats, float> GetSPFunc =
+            MakeDelegate<Func<PlayerStats, float>>(GetSPMethod);
+        private static readonly Func<PlayerStats, float> GetMPFunc =
+            MakeDelegate<Func<PlayerStats, float>>(GetMPMethod);
+        private static readonly Func<float, float, float> RandFloatFunc =
+            MakeDelegate<Func<float, float, float>>(RandFloatMethod);
+        private static readonly Func<float, bool> RandChanceFunc =
+            MakeDelegate<Func<float, bool>>(RandChanceMethod);
+        private static readonly Action<CharBuffs, int, float, float> SetBuffFunc =
+            MakeDelegate<Action<CharBuffs, int, float, float>>(SetBuffMethod);
+        private static readonly Action<CharBuffs, int> CleanseDebuffFunc =
+            MakeDelegate<Action<CharBuffs, int>>(CleanseDebuffMethod);
+        private static readonly Action<CharBuffs, bool> CleanseFunc =
+            MakeDelegate<Action<CharBuffs, bool>>(CleanseMethod);
+        private static readonly Action<Player, int, float> AddSaltFunc =
+            MakeDelegate<Action<Player, int, float>>(AddSaltMethod);
+        private static readonly Action<CharBuffs, float, bool> AddMagBalanceFunc =
+            MakeDelegate<Action<CharBuffs, float, bool>>(AddMagBalanceMethod);
+
+        public static readonly AccessTools.FieldRef<PlayerStats, Player> PlayerStatsPlayer =
+            AccessTools.FieldRefAccess<PlayerStats, Player>("p");
+        public static readonly AccessTools.FieldRef<CharStats, Character> CharStatsCharacter =
+            AccessTools.FieldRefAccess<CharStats, Character>("c");
+        public static readonly AccessTools.FieldRef<CharUpdate, Character> CharUpdateCharacter =
+            AccessTools.FieldRefAccess<CharUpdate, Character>("c");
+        public static readonly AccessTools.FieldRef<CharStatsAttackVals, Character> AttackValsCharacter =
+            AccessTools.FieldRefAccess<CharStatsAttackVals, Character>("c");
+        public static readonly AccessTools.FieldRef<CharUpdateDeath, Character> DeathCharacter =
+            AccessTools.FieldRefAccess<CharUpdateDeath, Character>("c");
+        public static readonly AccessTools.FieldRef<CharMovement, Character> MovementCharacter =
+            AccessTools.FieldRefAccess<CharMovement, Character>("c");
+
+        private static T MakeDelegate<T>(MethodInfo method) where T : class
         {
+            if (method == null) return null;
             try
             {
-                return MainPlayerMethod == null ? null : MainPlayerMethod.Invoke(null, null) as Player;
+                return Delegate.CreateDelegate(typeof(T), method) as T;
             }
             catch
             {
                 return null;
             }
+        }
+
+        public static Player MainPlayer()
+        {
+            if (MainPlayerFunc != null)
+            {
+                try { return MainPlayerFunc(); }
+                catch { }
+            }
+            if (MainPlayerMethod == null) return null;
+            try { return MainPlayerMethod.Invoke(null, null) as Player; }
+            catch { return null; }
         }
 
         public static Character PlayerCharacter(Player p)
         {
-            if (p == null || PlayerCharacterMethod == null) return null;
-            try
-            {
-                return PlayerCharacterMethod.Invoke(null, new object[] { p }) as Character;
-            }
-            catch
-            {
-                return null;
-            }
+            if (p == null || p.charIdx < 0) return null;
+            var characters = CharMgr.character;
+            if (characters == null || p.charIdx >= characters.Length) return null;
+            return characters[p.charIdx];
         }
 
         public static bool IsEnhanced()
         {
+            if (IsEnhancedFunc != null)
+            {
+                try { return IsEnhancedFunc(); }
+                catch { }
+            }
             if (IsGameEnhancedMethod != null)
             {
-                try
-                {
-                    return (bool)IsGameEnhancedMethod.Invoke(null, null);
-                }
-                catch
-                {
-                }
+                try { return (bool)IsGameEnhancedMethod.Invoke(null, null); }
+                catch { }
             }
             var main = MainPlayer();
             return main != null && main.isEnhanced;
@@ -140,15 +168,15 @@ namespace SaS1Resalter
 
         public static float GetWeightPerc(Character c, InvLoot loot)
         {
-            if (c == null || c.stats == null || WeightPercMethod == null) return 0f;
-            try
+            if (c == null || c.stats == null) return 0f;
+            if (WeightPercFunc != null)
             {
-                return (float)WeightPercMethod.Invoke(c.stats, new object[] { loot });
+                try { return WeightPercFunc(c.stats, loot); }
+                catch { }
             }
-            catch
-            {
-                return 1f;
-            }
+            if (WeightPercMethod == null) return 0f;
+            try { return Convert.ToSingle(WeightPercMethod.Invoke(c.stats, new object[] { loot })); }
+            catch { return 1f; }
         }
 
         public static Character MainCharacter()
@@ -158,41 +186,41 @@ namespace SaS1Resalter
 
         public static float GetHP(PlayerStats stats)
         {
-            if (stats == null || GetHPMethod == null) return 100f;
-            try
+            if (stats == null) return 100f;
+            if (GetHPFunc != null)
             {
-                return (float)GetHPMethod.Invoke(stats, null);
+                try { return GetHPFunc(stats); }
+                catch { }
             }
-            catch
-            {
-                return 100f;
-            }
+            if (GetHPMethod == null) return 100f;
+            try { return Convert.ToSingle(GetHPMethod.Invoke(stats, null)); }
+            catch { return 100f; }
         }
 
         public static float GetSP(PlayerStats stats)
         {
-            if (stats == null || GetSPMethod == null) return 30f;
-            try
+            if (stats == null) return 30f;
+            if (GetSPFunc != null)
             {
-                return (float)GetSPMethod.Invoke(stats, null);
+                try { return GetSPFunc(stats); }
+                catch { }
             }
-            catch
-            {
-                return 30f;
-            }
+            if (GetSPMethod == null) return 30f;
+            try { return Convert.ToSingle(GetSPMethod.Invoke(stats, null)); }
+            catch { return 30f; }
         }
 
         public static float GetMP(PlayerStats stats)
         {
-            if (stats == null || GetMPMethod == null) return 0f;
-            try
+            if (stats == null) return 0f;
+            if (GetMPFunc != null)
             {
-                return (float)GetMPMethod.Invoke(stats, null);
+                try { return GetMPFunc(stats); }
+                catch { }
             }
-            catch
-            {
-                return 0f;
-            }
+            if (GetMPMethod == null) return 0f;
+            try { return Convert.ToSingle(GetMPMethod.Invoke(stats, null)); }
+            catch { return 0f; }
         }
 
         public static int MaxLevel()
@@ -217,99 +245,97 @@ namespace SaS1Resalter
 
         public static float RandFloat(float min, float max)
         {
+            if (RandFloatFunc != null)
+            {
+                try { return RandFloatFunc(min, max); }
+                catch { }
+            }
             if (RandFloatMethod == null) return (min + max) * 0.5f;
-            try
-            {
-                return (float)RandFloatMethod.Invoke(null, new object[] { min, max });
-            }
-            catch
-            {
-                return (min + max) * 0.5f;
-            }
+            try { return Convert.ToSingle(RandFloatMethod.Invoke(null, new object[] { min, max })); }
+            catch { return (min + max) * 0.5f; }
         }
 
         public static bool RandChance(float chance)
         {
             if (chance <= 0f) return false;
             if (chance >= 1f) return true;
+            if (RandChanceFunc != null)
+            {
+                try { return RandChanceFunc(chance); }
+                catch { }
+            }
             if (RandChanceMethod == null) return false;
-            try
-            {
-                return (bool)RandChanceMethod.Invoke(null, new object[] { chance });
-            }
-            catch
-            {
-                return false;
-            }
+            try { return (bool)RandChanceMethod.Invoke(null, new object[] { chance }); }
+            catch { return false; }
         }
 
         public static void SetBuff(Character c, int stat, float value, float buildAdd)
         {
-            if (c == null || c.buffs == null || SetBuffMethod == null) return;
-            try
+            if (c == null || c.buffs == null) return;
+            if (SetBuffFunc != null)
             {
-                SetBuffMethod.Invoke(c.buffs, new object[] { stat, value, buildAdd });
+                try { SetBuffFunc(c.buffs, stat, value, buildAdd); return; }
+                catch { }
             }
-            catch
-            {
-            }
+            if (SetBuffMethod == null) return;
+            try { SetBuffMethod.Invoke(c.buffs, new object[] { stat, value, buildAdd }); }
+            catch { }
         }
 
         public static void CleanseDebuff(Character c, int debuff)
         {
-            if (c == null || c.buffs == null || CleanseDebuffMethod == null) return;
-            try
+            if (c == null || c.buffs == null) return;
+            if (CleanseDebuffFunc != null)
             {
-                CleanseDebuffMethod.Invoke(c.buffs, new object[] { debuff });
+                try { CleanseDebuffFunc(c.buffs, debuff); return; }
+                catch { }
             }
-            catch
-            {
-            }
+            if (CleanseDebuffMethod == null) return;
+            try { CleanseDebuffMethod.Invoke(c.buffs, new object[] { debuff }); }
+            catch { }
         }
 
         public static void Cleanse(Character c, bool sanctuary)
         {
-            if (c == null || c.buffs == null || CleanseMethod == null) return;
-            try
+            if (c == null || c.buffs == null) return;
+            if (CleanseFunc != null)
             {
-                CleanseMethod.Invoke(c.buffs, new object[] { sanctuary });
+                try { CleanseFunc(c.buffs, sanctuary); return; }
+                catch { }
             }
-            catch
-            {
-            }
+            if (CleanseMethod == null) return;
+            try { CleanseMethod.Invoke(c.buffs, new object[] { sanctuary }); }
+            catch { }
         }
 
         public static void AddSalt(Player p, int amount)
         {
             if (p == null || amount == 0) return;
-            if (AddSaltMethod == null)
+            if (AddSaltFunc != null)
             {
-                p.salt += amount;
-                return;
+                try { AddSaltFunc(p, amount, 1f); return; }
+                catch { }
             }
-            try
+            if (AddSaltMethod != null)
             {
-                AddSaltMethod.Invoke(p, new object[] { amount, 1f });
+                try { AddSaltMethod.Invoke(p, new object[] { amount, 1f }); return; }
+                catch { }
             }
-            catch
-            {
-                p.salt += amount;
-            }
+            p.salt += amount;
         }
 
         public static void AddMagBalance(Character c, float value)
         {
             if (c == null || c.buffs == null || value == 0f) return;
+            if (AddMagBalanceFunc != null)
+            {
+                try { AddMagBalanceFunc(c.buffs, value, false); return; }
+                catch { }
+            }
             if (AddMagBalanceMethod != null)
             {
-                try
-                {
-                    AddMagBalanceMethod.Invoke(c.buffs, new object[] { value, false });
-                    return;
-                }
-                catch
-                {
-                }
+                try { AddMagBalanceMethod.Invoke(c.buffs, new object[] { value, false }); return; }
+                catch { }
             }
             c.buffs.magBalance += value;
             if (c.buffs.magBalance > 10f) c.buffs.magBalance = 10f;

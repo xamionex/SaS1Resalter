@@ -35,27 +35,46 @@ namespace SaS1Resalter
         private const int TypeLuck = 34;
 
         private static readonly object Gate = new object();
+        private static readonly List<SkillAffixDef> EmptyAffixes = new List<SkillAffixDef>();
         private static string _root;
         private static Action<string> _log;
         private static long _stamp = -1;
         private static Dictionary<string, SkillNodeExtDef> _nodes =
             new Dictionary<string, SkillNodeExtDef>(StringComparer.Ordinal);
+        private static volatile bool _hasAnyAffixes;
+        private static volatile int _revision;
+
+        public static bool HasAnyAffixes
+        {
+            get { return _hasAnyAffixes; }
+        }
+
+        public static int Revision
+        {
+            get { return _revision; }
+        }
 
         public static void Configure(string root, Action<string> log)
         {
             _root = root;
             _log = log;
             _stamp = -1;
+            RefreshIfChanged();
         }
 
         public static void Reset()
         {
             _stamp = -1;
+            RefreshIfChanged();
+        }
+
+        public static void Refresh()
+        {
+            RefreshIfChanged();
         }
 
         public static bool TryGet(string key, out SkillNodeExtDef def)
         {
-            RefreshIfChanged();
             lock (Gate)
             {
                 return _nodes.TryGetValue(key ?? "", out def);
@@ -64,7 +83,6 @@ namespace SaS1Resalter
 
         public static bool TryGetForNode(SkillNode node, out SkillNodeExtDef def)
         {
-            RefreshIfChanged();
             lock (Gate)
             {
                 return TryFind(_nodes, node, out def);
@@ -76,7 +94,7 @@ namespace SaS1Resalter
             SkillNodeExtDef def;
             return TryGetForNode(node, out def)
                 ? (IReadOnlyList<SkillAffixDef>)def.Affixes
-                : new List<SkillAffixDef>();
+                : EmptyAffixes;
         }
 
         private static bool TryFind(
@@ -189,9 +207,20 @@ namespace SaS1Resalter
                         }
                     }
                 }
+                bool hasAffixes = false;
+                foreach (var pair in parsed)
+                {
+                    if (pair.Value != null && pair.Value.Affixes.Count > 0)
+                    {
+                        hasAffixes = true;
+                        break;
+                    }
+                }
                 lock (Gate)
                 {
                     _nodes = parsed;
+                    _hasAnyAffixes = hasAffixes;
+                    _revision++;
                 }
                 if (_log != null && parsed.Count > 0)
                     _log("[SkillTreeExt] Loaded extensions for " + parsed.Count + " node(s).");

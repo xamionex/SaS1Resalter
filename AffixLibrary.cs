@@ -11,10 +11,10 @@ namespace SaS1Resalter
 {
     /// <summary>
     /// Runtime affix collector for rules/charactersheet.json charAffixes, item_ext.json item
-    /// affixes and skilltree_ext.json per-rank skill affixes. Totals are cached per character
-    /// keyed by the equipment, unlocks, level, stats, salt and gold that can affect evaluated
-    /// values. Items without item_ext affixes never enter the affix path, so unmodified vanilla
-    /// items keep their vanilla flags and specials with no double application.
+    /// affixes and skilltree_ext.json per-rank skill affixes. Sources are cached per character
+    /// by equipment and skill unlock state, and evaluated totals are cached by dynamic context
+    /// values so per-frame hooks do not rebuild rows, parse expressions or touch the filesystem
+    /// when nothing changes.
     /// </summary>
     internal static class AffixLibrary
     {
@@ -23,19 +23,28 @@ namespace SaS1Resalter
         private static Action<string> _log;
         private static Dictionary<string, List<AffixRow>> _itemAffixes =
             new Dictionary<string, List<AffixRow>>(StringComparer.OrdinalIgnoreCase);
+        private static bool _hasItemAffixes;
         private static long _itemExtStamp = -1;
         private static int _lastStampCheck = -10000;
         private static int _generation;
+        private static volatile bool _hasAnyDataCached;
+        private static int _lastDataCheck = -10000;
 
-        private sealed class CachedTotals
+        private sealed class CachedState
         {
-            public int Signature;
-            public int Generation;
+            public int SourceSignature;
+            public int SourceGeneration;
+            public bool HasRows;
+            public List<AffixRow> ItemRows = new List<AffixRow>();
+            public List<AffixRow> SkillRows = new List<AffixRow>();
+            public List<AffixRow> CharRows = new List<AffixRow>();
+            public Dictionary<string, string> Properties = new Dictionary<string, string>(StringComparer.Ordinal);
+            public int TotalsSignature;
+            public int TotalsGeneration = -1;
             public Dictionary<string, double> Totals;
-            public Dictionary<string, string> Properties;
         }
 
-        private static readonly Dictionary<int, CachedTotals> Cache = new Dictionary<int, CachedTotals>();
+        private static readonly Dictionary<int, CachedState> Cache = new Dictionary<int, CachedState>();
         private static readonly Dictionary<string, double> Empty = new Dictionary<string, double>();
 
         public static void Configure(string root, Action<string> log)
@@ -52,44 +61,117 @@ namespace SaS1Resalter
                 _generation++;
                 _itemExtStamp = -1;
                 _lastStampCheck = -10000;
+                _lastDataCheck = -10000;
+                _hasAnyDataCached = false;
                 Cache.Clear();
             }
         }
 
-        public static Dictionary<string, double> Totals(Character c)
+        /// <summary>
+        /// Cheap source presence check with a short throttle. When no item, skill or character
+        /// sheet affix rows exist, every affix hook returns the shared empty table without doing
+        /// any per-character work.
+        /// </summary>
+        public static bool MayHaveAffixes()
         {
-            if (c == null || c.stats == null) return Empty;
-            var player = c.GetPlayer();
-            var context = BuildContext(c, player);
-            var itemRows = GatherItemAffixes(c);
-            var skillRows = GatherSkillAffixes(player);
-            var charRows = GatherCharAffixes();
-            int signature = BuildSignature(c, player, context, itemRows, skillRows, charRows);
+            int now = Environment.TickCount;
+            if (unchecked(now - _lastDataCheck) < 500) return _hasAnyDataCached;
+            RefreshItemAffixes();
+            bool items;
             lock (Gate)
             {
-                CachedTotals cached;
-                if (Cache.TryGetValue(c.ID, out cached)
-                    && cached.Signature == signature
-                    && cached.Generation == _generation)
-                    return cached.Totals;
+                items = _hasItemAffixes;
             }
+            bool any =
+                items
+                || SkillTreeExtLibrary.HasAnyAffixes
+                || RulesLibrary.CharacterSheet.HasNonNoneAffix("charAffixes");
+            _hasAnyDataCached = any;
+            _lastDataCheck = now;
+            return any;
+        }
+
+        public static Dictionary<string, double> Totals(Character c)
+        {
+            if (c == null || c.playerIdx < 0 || c.stats == null) return Empty;
+            if (!MayHaveAffixes()) return Empty;
+            var player = c.GetPlayer();
+            if (player == null || player.stats == null) return Empty;
+
+            int sourceSignature = ComputeSourceSignature(c, player);
+            CachedState state;
+            bool rebuild = false;
+            lock (Gate)
+            {
+                if (!Cache.TryGetValue(c.ID, out state) || state == null)
+                {
+                    if (Cache.Count > 256) Cache.Clear();
+                    state = new CachedState();
+                    Cache[c.ID] = state;
+                    rebuild = true;
+                }
+                else if (state.SourceGeneration != _generation || state.SourceSignature != sourceSignature)
+                {
+                    rebuild = true;
+                }
+            }
+            if (rebuild)
+            {
+                var itemRows = GatherItemAffixes(c);
+                var skillRows = GatherSkillAffixes(player);
+                var charRows = GatherCharAffixes();
+                var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+                CollectProperties(properties, itemRows);
+                CollectProperties(properties, skillRows);
+                CollectProperties(properties, charRows);
+                bool hasRows =
+                    HasMeaningfulRows(itemRows)
+                    || HasMeaningfulRows(skillRows)
+                    || HasMeaningfulRows(charRows);
+                lock (Gate)
+                {
+                    state.ItemRows = itemRows;
+                    state.SkillRows = skillRows;
+                    state.CharRows = charRows;
+                    state.Properties = properties;
+                    state.HasRows = hasRows;
+                    state.SourceSignature = sourceSignature;
+                    state.SourceGeneration = _generation;
+                    state.Totals = null;
+                    state.TotalsGeneration = -1;
+                }
+            }
+            if (!state.HasRows) return Empty;
+
+            var context = BuildContext(c, player);
+            int contextSignature = ComputeContextSignature(context);
+            lock (Gate)
+            {
+                if (
+                    state.Totals != null
+                    && state.TotalsGeneration == _generation
+                    && state.TotalsSignature == contextSignature
+                )
+                    return state.Totals;
+            }
+
             var sources = new List<AffixSource>();
-            if (itemRows.Count > 0)
+            if (state.ItemRows.Count > 0)
             {
                 var source = new AffixSource { Group = AffixRules.GroupItem, Origin = "item" };
-                source.Rows.AddRange(itemRows);
+                source.Rows.AddRange(state.ItemRows);
                 sources.Add(source);
             }
-            if (skillRows.Count > 0)
+            if (state.SkillRows.Count > 0)
             {
                 var source = new AffixSource { Group = AffixRules.GroupSkill, Origin = "skill" };
-                source.Rows.AddRange(skillRows);
+                source.Rows.AddRange(state.SkillRows);
                 sources.Add(source);
             }
-            if (charRows.Count > 0)
+            if (state.CharRows.Count > 0)
             {
                 var source = new AffixSource { Group = AffixRules.GroupChar, Origin = "char" };
-                source.Rows.AddRange(charRows);
+                source.Rows.AddRange(state.CharRows);
                 sources.Add(source);
             }
             var sheet = RulesLibrary.CharacterSheet;
@@ -100,22 +182,26 @@ namespace SaS1Resalter
                 { AffixRules.GroupBuff, sheet.Bool("scalingRules", "BuffAffixBonusesAreMultiplicative", false) },
             };
             var totals = AffixRules.Stack(sources, context, multiplicative, _log);
-            var properties = new Dictionary<string, string>(StringComparer.Ordinal);
-            CollectProperties(properties, itemRows);
-            CollectProperties(properties, skillRows);
-            CollectProperties(properties, charRows);
             lock (Gate)
             {
-                if (Cache.Count > 256) Cache.Clear();
-                Cache[c.ID] = new CachedTotals
-                {
-                    Signature = signature,
-                    Generation = _generation,
-                    Totals = totals,
-                    Properties = properties,
-                };
+                state.Totals = totals;
+                state.TotalsSignature = contextSignature;
+                state.TotalsGeneration = _generation;
             }
             return totals;
+        }
+
+        private static bool HasMeaningfulRows(List<AffixRow> rows)
+        {
+            if (rows == null) return false;
+            foreach (var row in rows)
+            {
+                if (row == null) continue;
+                string eid = (row.Eid ?? "").Trim();
+                if (eid.Length > 0 && !string.Equals(eid, "NONE", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         private static void CollectProperties(Dictionary<string, string> map, List<AffixRow> rows)
@@ -126,18 +212,21 @@ namespace SaS1Resalter
                 string property = row.Property;
                 if (string.IsNullOrWhiteSpace(property) || property == "0") continue;
                 string key = row.Eid.Trim().ToUpperInvariant();
+                if (string.Equals(key, "NONE", StringComparison.Ordinal)) continue;
                 if (!map.ContainsKey(key)) map[key] = property;
             }
         }
 
         public static string Property(Character c, string eid)
         {
-            if (c == null || string.IsNullOrEmpty(eid)) return null;
+            if (c == null || string.IsNullOrEmpty(eid) || c.playerIdx < 0) return null;
+            if (!MayHaveAffixes()) return null;
             Totals(c);
             lock (Gate)
             {
-                CachedTotals cached;
-                if (!Cache.TryGetValue(c.ID, out cached) || cached.Properties == null) return null;
+                CachedState cached;
+                if (!Cache.TryGetValue(c.ID, out cached) || cached == null || cached.Properties == null)
+                    return null;
                 string property;
                 return cached.Properties.TryGetValue(eid.Trim().ToUpperInvariant(), out property)
                     ? property
@@ -185,53 +274,70 @@ namespace SaS1Resalter
             return AffixRules.Stack(new[] { source }, context, multiplicative, _log);
         }
 
-        private static int BuildSignature(
-            Character c,
-            Player player,
-            Dictionary<string, double> context,
-            List<AffixRow> items,
-            List<AffixRow> skills,
-            List<AffixRow> chars
-        )
+        private static int ComputeSourceSignature(Character c, Player player)
         {
             unchecked
             {
                 int hash = 17;
                 hash = hash * 31 + _generation;
+                hash = hash * 31 + SkillTreeExtLibrary.Revision;
                 if (player != null && player.stats != null)
                 {
                     hash = hash * 31 + player.stats.level;
-                    if (player.stats.stat != null)
+                    var unlocks = player.stats.treeUnlocks;
+                    if (unlocks != null)
                     {
-                        for (int i = 0; i < player.stats.stat.Length; i++)
-                            hash = hash * 31 + player.stats.stat[i];
+                        for (int i = 0; i < unlocks.Length; i++) hash = hash * 31 + unlocks[i];
                     }
-                    hash = hash * 31 + player.salt;
-                    hash = hash * 31 + player.gold;
+                    var classUnlocks = player.stats.classUnlocks;
+                    if (classUnlocks != null)
+                    {
+                        for (int i = 0; i < classUnlocks.Length; i++) hash = hash * 31 + classUnlocks[i];
+                    }
                 }
-                if (c.equipment != null)
+                var equipment = c.equipment;
+                if (equipment != null)
                 {
-                    hash = hash * 31 + c.equipment.active.GetHashCode();
-                    hash = hash * 31 + c.equipment.loadoutIdx;
+                    hash = hash * 31 + (equipment.active ? 1 : 0);
+                    hash = hash * 31 + equipment.loadoutIdx;
+                    hash = HashSlot(hash, equipment.helm);
+                    hash = HashSlot(hash, equipment.armor);
+                    hash = HashSlot(hash, equipment.gloves);
+                    hash = HashSlot(hash, equipment.boots);
+                    if (equipment.loadout != null && equipment.loadout.GetLength(0) > 0 && equipment.loadout.GetLength(1) > 0)
+                    {
+                        int loadout = equipment.loadoutIdx;
+                        if (loadout >= 0 && loadout < equipment.loadout.GetLength(0))
+                        {
+                            for (int slot = 0; slot < equipment.loadout.GetLength(1); slot++)
+                                hash = HashSlot(hash, equipment.loadout[loadout, slot]);
+                        }
+                    }
+                    if (equipment.ring != null)
+                    {
+                        foreach (var slot in equipment.ring) hash = HashSlot(hash, slot);
+                    }
                 }
-                hash = hash * 31 + items.Count;
-                hash = hash * 31 + skills.Count;
-                hash = hash * 31 + chars.Count;
-                foreach (var row in items)
-                {
-                    hash = hash * 31 + (row.Eid ?? "").GetHashCode();
-                    hash = hash * 31 + (row.Value ?? "").GetHashCode();
-                }
-                foreach (var row in skills)
-                {
-                    hash = hash * 31 + (row.Eid ?? "").GetHashCode();
-                    hash = hash * 31 + (row.Value ?? "").GetHashCode();
-                }
-                foreach (var row in chars)
-                {
-                    hash = hash * 31 + (row.Eid ?? "").GetHashCode();
-                    hash = hash * 31 + (row.Value ?? "").GetHashCode();
-                }
+                return hash;
+            }
+        }
+
+        private static int HashSlot(int hash, CharEquipment.EquippedLoot slot)
+        {
+            unchecked
+            {
+                hash = hash * 31 + slot.category;
+                hash = hash * 31 + slot.catalogIdx;
+                hash = hash * 31 + slot.invIdx;
+                return hash;
+            }
+        }
+
+        private static int ComputeContextSignature(Dictionary<string, double> context)
+        {
+            unchecked
+            {
+                int hash = 17;
                 foreach (var pair in context)
                 {
                     hash = hash * 31 + pair.Key.GetHashCode();
@@ -275,7 +381,6 @@ namespace SaS1Resalter
 
         private static List<AffixRow> GatherItemAffixes(Character c)
         {
-            RefreshItemAffixes();
             var rows = new List<AffixRow>();
             var equipment = c.equipment;
             if (equipment == null || !equipment.active) return rows;
@@ -297,12 +402,15 @@ namespace SaS1Resalter
             {
                 foreach (var slot in equipment.ring) AddSlot(slot, names);
             }
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in names)
+            lock (Gate)
             {
-                if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
-                List<AffixRow> itemRows;
-                if (_itemAffixes.TryGetValue(name, out itemRows)) rows.AddRange(itemRows);
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var name in names)
+                {
+                    if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
+                    List<AffixRow> itemRows;
+                    if (_itemAffixes.TryGetValue(name, out itemRows)) rows.AddRange(itemRows);
+                }
             }
             return rows;
         }
@@ -327,6 +435,7 @@ namespace SaS1Resalter
         {
             var rows = new List<AffixRow>();
             if (player == null || player.stats == null) return rows;
+            if (!SkillTreeExtLibrary.HasAnyAffixes) return rows;
             var nodes = SkillTree.nodes;
             var unlocks = player.stats.treeUnlocks;
             var classUnlocks = player.stats.classUnlocks;
@@ -361,7 +470,13 @@ namespace SaS1Resalter
 
         private static List<AffixRow> GatherCharAffixes()
         {
-            return RulesLibrary.CharacterSheet.Affixes("charAffixes");
+            var rows = RulesLibrary.CharacterSheet.Affixes("charAffixes");
+            rows.RemoveAll(row =>
+                row == null
+                || string.IsNullOrWhiteSpace(row.Eid)
+                || string.Equals(row.Eid.Trim(), "NONE", StringComparison.OrdinalIgnoreCase)
+            );
+            return rows;
         }
 
         private static void RefreshItemAffixes()
@@ -420,11 +535,23 @@ namespace SaS1Resalter
                         }
                     }
                 }
+                bool hasAny = false;
+                foreach (var pair in parsed)
+                {
+                    if (pair.Value != null && pair.Value.Count > 0)
+                    {
+                        hasAny = true;
+                        break;
+                    }
+                }
                 lock (Gate)
                 {
                     _itemAffixes = parsed;
+                    _hasItemAffixes = hasAny;
                     _itemExtStamp = stamp;
                     _generation++;
+                    _lastDataCheck = -10000;
+                    _hasAnyDataCached = false;
                     Cache.Clear();
                 }
                 if (_log != null && parsed.Count > 0)
