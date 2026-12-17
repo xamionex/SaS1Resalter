@@ -58,11 +58,13 @@ If an override is missing, the original game file is used. Game files are never 
   Cost_Jump, Cost_BlockJump, Cost_DartBrand, charge Melee_StaggerRatio, Melee_StaggerBonus
   and Melee_ShieldBreakerPoiseBonus, Bow_BowsUseChargeup and Bow_DamageRatio,
   stagger.Stagger_KnockbackRatio, sanctuary RedPotions, BluePotions, CreedItemOne through
-  CreedItemFour and NPCSanctuaryMultiplier. Pending hooks: skillTree.ClassSkillsGiveStats,
-  block damage/stamina absorption, shield defense, directional and armor block rules,
-  BlockStaminaRegenPause, Bow_ArrowDistanceRatio, Bow_BowAimDurationRatio,
-  Melee_StaminaRatio, Stagger_DurationRatio, Stagger_BigHitPoiseRatio,
-  Stagger_BigHitWeightRatio, stagger monster decay/duration rules and fall_DeathAltPain.
+  CreedItemFour and NPCSanctuaryMultiplier, skillTree.ClassSkillsGiveStats,
+  blockRules.BlockDamageAbsorbedByStamina, BlockStaminaDamageOverflowRatio,
+  ShieldAddsDefense, BlockIsDirectional, ArmorBenefitsBlock and BlockStaminaRegenPause,
+  chargeAttacks.Bow_ArrowDistanceRatio and Bow_BowAimDurationRatio, Melee_StaminaRatio,
+  stagger.Stagger_DurationRatio, Stagger_BigHitPoiseRatio and Stagger_BigHitWeightRatio,
+  stagger monster duration and poise break reset decay rules and
+  fallDamage.fall_DeathAltPain (paired with ON_FALL_NO_DEATH).
 - `rules/globals.json` overrides global combat rules. Wired runtime fields:
   defenseRules.ArmorDefenseDivisor (damage reduction), defenseRules.ArmorPoiseDivisor
   (shield poise), UseEnemyEvade/MaxEvadeChance (enemy damage skip), damageRules
@@ -70,9 +72,9 @@ If an override is missing, the original game file is used. Game files are never 
   EnemyAtkVariance_Val, defiledFlaskRules DefiledBonusDamageRatio and DefiledResistFactor,
   fireDamageRules FireBurstDamRatio_Val and FireDotRatio_Val, lightningDamageRules
   LitBurstDamRatio_Val, LitDotRatio_Val and LitDrainStaminaRatio_Val, and
-  poisonDamageRules.PoisonDotRatio_Val. Pending hooks: BuffsIgnoreBlock, poison buildup,
-  burst and duration, fire duration and bonus wounds, lightning duration, arcane damage
-  rules and stagger monster duration/decay.
+  poisonDamageRules.PoisonDotRatio_Val. Also wired: BuffsIgnoreBlock, poison base buildup,
+  burst damage and duration, fire duration and bonus wounds, lightning duration, arcane
+  burst, DoT, duration and fatigue rules, and stagger monster duration and reset decay.
 - `rules/hitstable.json` overrides per-trigger hit rows keyed by trigger name. Wired values:
   damagePercent (melee damage scale correction), staggerAdd (melee poise scale correction),
   staminaCost, staminaCostOneHand and staminaRegenFreeze (CharTrigs trigger values). The
@@ -86,12 +88,15 @@ If an override is missing, the original game file is used. Game files are never 
   stagger attack and knockback, on-hit HP/MP/SP/salt/poison/projectile/elemental balance
   attack and spell triggers, block/parry/get-hit/kill triggers, parry duration, thorns,
   potion and buff affixes on item use, charge damage and stamina cost, global stamina cost,
-  spell focus cost, item find, gold, salt and fall damage reduction. Items without item_ext
-  affixes stay on the vanilla flag/special path with no double application. Pending hook
-  details: projectile property resolution falls back to built-in action effects, enchant
-  buff ids use the vanilla 8-13 slots as an assumption, and the remaining unbounded affixes
-  such as attack speed, reach, crits, charge animation/release, stagger recovery and
-  ON_FALL_NO_DEATH still have no dedicated hooks.
+  spell focus cost, item find, gold, salt and fall damage reduction. Attack speed, cast
+  speed, roll animation speed, charge animation speed, reach, charge reach, attack slide,
+  melee/ranged/spell crits, stagger recovery, stagger defense, ON_FALL_NO_DEATH, wound and
+  fatigue bar modifiers, body-part damage multipliers, cost categories, elemental balance,
+  barrage hits, piercing projectiles, item drop chance, gore, extra light, thorns on hit,
+  projectile reflection, weapon missile and gunblade overrides, additional potion buffs and
+  the ICON_* HUD status overlays are also wired. Items without item_ext affixes stay on the
+  vanilla flag/special path with no double application. Active potion buffs are tracked with
+  their affix duration and merged into affix totals while active.
 - Action effects: `ActionEffectLibrary.cs` reads `action_effect` from `spell_defs.json` and
   `fields.actionEffect` from `item_ext.json` and maps built-in names to script definitions run
   by the existing cast ScriptVm host. Magic built-ins: LitBolt, LitBoltSingle, LitArc,
@@ -106,11 +111,14 @@ If an override is missing, the original game file is used. Game files are never 
   FlintShotLit, FlintShotPoison) run from `ActionEffectHooks.cs`, consume the ammo slot like
   vanilla and spawn the arrow with the ammo flags. Thrown items use the void FireUseItem hook.
   Weapon arts trigger from BLOCK_LIGHT_ART and BLOCK_STRONG_ART affix properties on
-  block plus light/strong with a 400 ms cooldown. Bow charge release triggers
-  ON_CHARGE_RELEASE_THROW_PROJECTILE through the same affix property path. Unknown names or
-  missing files fall back to vanilla spell/item behavior and log once. Pending details: ammo
-  elemental/status extras beyond the item flags, physical lobbed projectile timing for thrown
-  items, weapon art animation override and Icon_N consumable overlays.
+  block plus light/strong with a 400 ms cooldown and plays the light/strong attack animation
+  instead of the parry animation. Bow charge release triggers ON_CHARGE_RELEASE_THROW_PROJECTILE
+  through the same affix property path. Thrown built-ins spawn the vanilla lobbed projectile
+  particles (firepot, grenado, waterpot and dagger variants) at the release-frame FireUseItem
+  call. Ammo built-ins pass their element through the ammo flag helper, bow charge scales arrow
+  speed, Icon_1 through Icon_28 run sanctuary claim overlay effects, and weapon override affixes
+  replace the ranged shot projectile. Unknown names or missing files fall back to vanilla
+  spell/item behavior and log once.
 - `ValueExpr.cs` implements the shared Desalinated value expression parser and evaluator used
   by both loaders and verified against the shared JSON fixture.
 - `tests/RulesVectors` runs the affix stacking fixture and the rules library checks on net8.

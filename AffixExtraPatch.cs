@@ -67,6 +67,7 @@ namespace SaS1Resalter
         public static void ApplyPotionAffixes(Character c, string itemName)
         {
             if (c == null || string.IsNullOrEmpty(itemName)) return;
+            PotionBuffState.Register(c, itemName);
             var totals = AffixLibrary.ItemTotals(itemName, c);
             if (totals.Count == 0) return;
             var player = c.GetPlayer();
@@ -87,6 +88,14 @@ namespace SaS1Resalter
             if (v != 0.0) RulesAccess.Cleanse(c, false);
             v = AffixRules.Get(totals, "POTION_INSTANT_CORRUPTION");
             if (v != 0.0 && player != null) player.corruption += (int)Math.Round(v);
+            var ally = AllyCharacter(c);
+            if (ally != null)
+            {
+                v = AffixRules.Get(totals, "POTION_BUFF_HEAL_ALLY");
+                if (v != 0.0) AddHp(ally, (float)v);
+                v = AffixRules.Get(totals, "POTION_INSTANT_MEND_ALLY");
+                if (v != 0.0) ally.hpCapDmg = Math.Max(0f, ally.hpCapDmg - (float)v);
+            }
 
             ApplyBuff(c, totals, "POTION_BUFF_HEAL", 15);
             ApplyBuff(c, totals, "POTION_BUFF_HEAL_STACK", 22);
@@ -101,18 +110,30 @@ namespace SaS1Resalter
             ApplyBuff(c, totals, "POTION_BUFF_MULT_GOLDEN_WEALTH", 17);
             ApplyBuff(c, totals, "POTION_BUFF_GOLDEN_STAGGER", 17);
             ApplyBuff(c, totals, "POTION_BUFF_VISION", 18);
-            ApplyBuff(c, totals, "POTION_BUFF_MULT_MAGIC_DAM", 25);
             v = AffixRules.Get(totals, "POTION_BUFF_DRUNK");
             if (v > 0.0) RulesAccess.SetBuff(c, 22, (float)v, (float)v);
             v = AffixRules.Get(totals, "POTION_BUFF_SPELLBALANCE");
             if (v != 0.0) RulesAccess.AddMagBalance(c, (float)v);
-            ApplyBuff(c, totals, "POTION_ENCHANT_MULT_BLUNT", 8);
-            ApplyBuff(c, totals, "POTION_ENCHANT_MULT_SLASH", 9);
-            ApplyBuff(c, totals, "POTION_ENCHANT_MULT_POISON", 10);
-            ApplyBuff(c, totals, "POTION_ENCHANT_MULT_FIRE", 11);
-            ApplyBuff(c, totals, "POTION_ENCHANT_MULT_LIT", 12);
-            ApplyBuff(c, totals, "POTION_ENCHANT_MULT_HOLY", 13);
-            ApplyBuff(c, totals, "POTION_ENCHANT_MULT_ARCANE", 13);
+        }
+
+        private static Character AllyCharacter(Character c)
+        {
+            var player = c != null ? c.GetPlayer() : null;
+            if (player == null) return null;
+            int coop = ProjectTower.gamestate.GameStateManager.coopPlayerIdx;
+            if (coop < 0) return null;
+            int target =
+                player.ID == coop
+                    ? ProjectTower.gamestate.GameStateManager.mainPlayerIdx
+                    : coop;
+            if (
+                target < 0
+                || PlayerMgr.player == null
+                || target >= PlayerMgr.player.Length
+            )
+                return null;
+            var other = PlayerMgr.player[target];
+            return RulesAccess.PlayerCharacter(other);
         }
 
         private static void ApplyBuff(
@@ -145,6 +166,20 @@ namespace SaS1Resalter
             if (mpRegen != 0.0) AffixEffects.AddMp(c, (float)mpRegen * frameTime);
             double spRegen = AffixRules.Get(totals, "ADD_SP_REGEN");
             if (spRegen != 0.0) AffixEffects.AddSp(c, (float)spRegen * frameTime);
+            if (
+                AffixRules.Get(totals, "ON_MORE_LIGHT") > 0.0
+                && c.buffs != null
+                && c.buffs.GetLight() < 0.5f
+            )
+            {
+                RulesAccess.SetBuff(c, 14, 3f, 1f);
+            }
+            if (PotionBuffState.TickInterval(c, "POTION_BUFF_FOUNTAIN", 0.25f, frameTime))
+            {
+                string property = PotionBuffState.ActiveProperty(c, "POTION_BUFF_FOUNTAIN");
+                if (!string.IsNullOrEmpty(property))
+                    AffixEffects.SpawnEffect(c, c.loc + new Vector2(0f, -40f), property);
+            }
         }
     }
 
@@ -238,6 +273,36 @@ namespace SaS1Resalter
                 if (attacker != null)
                     RulesAccess.SetBuff(attacker, 4, (float)poison * 2f, (float)poison);
             }
+            if (
+                p != null
+                && p.owner != c.ID
+                && AffixRules.Get(totals, "ON_REFLECT_PROJ_PARRY") > 0.0
+                && IsReflectProjectile(p.type)
+            )
+            {
+                int aux = p.aux;
+                float rotation = p.rotation + 3.1415927f;
+                if (rotation > 6.2831855f) rotation -= 6.2831855f;
+                Vector2 velocity = -p.traj;
+                p.Init(p.type, p.loc, velocity, p.size, rotation, p.flags, c.ID);
+                p.aux = aux;
+                c.etherealFrame = 1f;
+                __result = false;
+            }
+        }
+
+        private static bool IsReflectProjectile(int type)
+        {
+            return type == 11
+                || type == 24
+                || type == 25
+                || type == 52
+                || type == 61
+                || type == 70
+                || type == 92
+                || type == 99
+                || type == 117
+                || type == 126;
         }
 
         [HarmonyPatch(typeof(Character), "Parry")]
@@ -280,6 +345,29 @@ namespace SaS1Resalter
             ApplySelfTriggers(attacker, totals, "KILL", dead.loc, "CHANCE_CREATE_PROJECTILE_KILL");
             double poison = AffixRules.Get(totals, "ADD_PLAYER_POISON_KILL");
             if (poison > 0.0) RulesAccess.SetBuff(attacker, 4, (float)poison, (float)poison);
+            double dropValue = AffixRules.Get(totals, "CHANCE_ITEM_DROP");
+            if (dropValue > 0.0)
+            {
+                string property = AffixLibrary.Property(attacker, "CHANCE_ITEM_DROP");
+                float chance = dropValue > 1.0 ? (float)(dropValue / 100.0) : (float)dropValue;
+                if (!string.IsNullOrEmpty(property) && RulesAccess.RandChance(chance))
+                {
+                    try
+                    {
+                        ProjectTower.map.MapMgr.pickupMgr.Drop(
+                            new[] { property },
+                            dead.loc + new Vector2(0f, -50f),
+                            dead.flag
+                        );
+                    }
+                    catch (Exception ex)
+                    {
+                        Plugin.Instance?.Log.LogWarning(
+                            "[Affix] CHANCE_ITEM_DROP failed for '" + property + "': " + ex.Message
+                        );
+                    }
+                }
+            }
         }
 
         [HarmonyPatch(typeof(PlayerInv), "FireUseItem", new[] { typeof(Character), typeof(LootDef) })]
@@ -297,13 +385,54 @@ namespace SaS1Resalter
     {
         [HarmonyPatch(typeof(CharEquipment), "GetSpellCost")]
         [HarmonyPostfix]
-        private static void GetSpellCostPostfix(Character c, ref float __result)
+        private static void GetSpellCostPostfix(
+            CharEquipment __instance,
+            Character c,
+            int spellIdx,
+            ref float __result
+        )
         {
             if (c == null) return;
             var totals = AffixValues.For(c);
             if (totals.Count == 0) return;
             double mult = AffixRules.Get(totals, "MULT_SPELL_MP_COST");
+            int spellType = SpellTypeAt(__instance, spellIdx);
+            if (spellType == 1 || spellType == 3 || spellType == 5)
+                mult += AffixRules.Get(totals, "MULT_INCANT_MP_COST");
+            if (spellType >= 4)
+                mult += AffixRules.Get(totals, "MULT_PRAYER_MP_COST");
             if (mult != 0.0) __result *= Math.Max(0f, 1f + (float)mult);
+        }
+
+        private static int SpellTypeAt(CharEquipment equipment, int spellIdx)
+        {
+            try
+            {
+                if (equipment == null || equipment.loadout == null) return -1;
+                int loadoutIdx = equipment.loadoutIdx;
+                int slot = spellIdx + 1;
+                if (
+                    loadoutIdx < 0
+                    || loadoutIdx >= equipment.loadout.GetLength(0)
+                    || slot < 0
+                    || slot >= equipment.loadout.GetLength(1)
+                )
+                    return -1;
+                var equipped = equipment.loadout[loadoutIdx, slot];
+                if (
+                    equipped.catalogIdx < 0
+                    || LootCatalog.category == null
+                    || LootCatalog.category[5] == null
+                    || equipped.catalogIdx >= LootCatalog.category[5].loot.Length
+                )
+                    return -1;
+                var loot = LootCatalog.category[5].loot[equipped.catalogIdx];
+                return loot != null ? loot.type : -1;
+            }
+            catch
+            {
+                return -1;
+            }
         }
 
         private static double SaltMultiplier(Player player)

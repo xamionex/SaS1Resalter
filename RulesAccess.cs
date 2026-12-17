@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 using LootEdit;
+using Microsoft.Xna.Framework;
 using ProjectTower.character;
 using ProjectTower.character.update;
 using ProjectTower.player;
@@ -78,6 +79,34 @@ namespace SaS1Resalter
             "AddMagBalance",
             new[] { typeof(float), typeof(bool) }
         );
+        private static readonly MethodInfo InvLootGetValueMethod = AccessTools.Method(
+            typeof(InvLoot),
+            "GetValue",
+            new[] { typeof(int), typeof(Player) }
+        );
+        private static readonly MethodInfo HasSwordShieldMethod = AccessTools.Method(
+            typeof(CharEquipment),
+            "HasSwordShieldLoadout",
+            new Type[0]
+        );
+        private static readonly MethodInfo CharUpdateDamageMethod = AccessTools.Method(
+            typeof(CharUpdate),
+            "Damage",
+            new[] { typeof(Vector2), typeof(float), typeof(int) }
+        );
+        private static readonly MethodInfo FallingDeathMethod = AccessTools.Method(
+            typeof(Character),
+            "FallingDeath",
+            new Type[0]
+        );
+        private static readonly Func<InvLoot, int, Player, float> InvLootGetValueFunc =
+            MakeDelegate<Func<InvLoot, int, Player, float>>(InvLootGetValueMethod);
+        private static readonly Func<CharEquipment, bool> HasSwordShieldFunc =
+            MakeDelegate<Func<CharEquipment, bool>>(HasSwordShieldMethod);
+        private static readonly Action<CharUpdate, Vector2, float, int> CharUpdateDamageFunc =
+            MakeDelegate<Action<CharUpdate, Vector2, float, int>>(CharUpdateDamageMethod);
+        private static readonly Func<Character, bool> FallingDeathFunc =
+            MakeDelegate<Func<Character, bool>>(FallingDeathMethod);
 
         private static readonly Func<Player> MainPlayerFunc = MakeDelegate<Func<Player>>(MainPlayerMethod);
         private static readonly Func<bool> IsEnhancedFunc = MakeDelegate<Func<bool>>(IsGameEnhancedMethod);
@@ -116,6 +145,10 @@ namespace SaS1Resalter
             AccessTools.FieldRefAccess<CharUpdateDeath, Character>("c");
         public static readonly AccessTools.FieldRef<CharMovement, Character> MovementCharacter =
             AccessTools.FieldRefAccess<CharMovement, Character>("c");
+        public static readonly AccessTools.FieldRef<CharAnim, Character> AnimCharacter =
+            AccessTools.FieldRefAccess<CharAnim, Character>("c");
+        public static readonly AccessTools.FieldRef<CharBuffs, Character> CharBuffsCharacter =
+            AccessTools.FieldRefAccess<CharBuffs, Character>("c");
 
         private static T MakeDelegate<T>(MethodInfo method) where T : class
         {
@@ -340,6 +373,58 @@ namespace SaS1Resalter
             c.buffs.magBalance += value;
             if (c.buffs.magBalance > 10f) c.buffs.magBalance = 10f;
             if (c.buffs.magBalance < -10f) c.buffs.magBalance = -10f;
+        }
+
+        public static float GetLootValue(InvLoot loot, int value, Player player)
+        {
+            if (loot == null) return 0f;
+            if (InvLootGetValueFunc != null)
+            {
+                try { return InvLootGetValueFunc(loot, value, player); }
+                catch { }
+            }
+            if (InvLootGetValueMethod == null) return 0f;
+            try { return Convert.ToSingle(InvLootGetValueMethod.Invoke(loot, new object[] { value, player })); }
+            catch { return 0f; }
+        }
+
+        public static bool HasSwordShieldLoadout(CharEquipment equipment)
+        {
+            if (equipment == null) return false;
+            if (HasSwordShieldFunc != null)
+            {
+                try { return HasSwordShieldFunc(equipment); }
+                catch { }
+            }
+            if (HasSwordShieldMethod == null) return false;
+            try { return (bool)HasSwordShieldMethod.Invoke(equipment, null); }
+            catch { return false; }
+        }
+
+        public static void DealDamage(CharUpdate update, Vector2 location, float damage, int attackType)
+        {
+            if (update == null) return;
+            if (CharUpdateDamageFunc != null)
+            {
+                try { CharUpdateDamageFunc(update, location, damage, attackType); return; }
+                catch { }
+            }
+            if (CharUpdateDamageMethod == null) return;
+            try { CharUpdateDamageMethod.Invoke(update, new object[] { location, damage, attackType }); }
+            catch { }
+        }
+
+        public static bool FallingDeath(Character c)
+        {
+            if (c == null) return false;
+            if (FallingDeathFunc != null)
+            {
+                try { return FallingDeathFunc(c); }
+                catch { }
+            }
+            if (FallingDeathMethod == null) return false;
+            try { return (bool)FallingDeathMethod.Invoke(c, null); }
+            catch { return false; }
         }
     }
 }

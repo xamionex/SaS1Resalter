@@ -4,6 +4,7 @@ using HarmonyLib;
 using LootEdit;
 using ProjectTower.character;
 using ProjectTower.character.update;
+using ProjectTower.hit;
 using ProjectTower.particles;
 using ProjectTower.player;
 
@@ -15,7 +16,7 @@ namespace SaS1Resalter
         private static bool _evaluating;
 
         private static int _lastErrorLog = -10000;
-        private static readonly Dictionary<string, double> Empty = new Dictionary<string, double>();
+        public static readonly Dictionary<string, double> Empty = new Dictionary<string, double>();
 
         public static bool IsEvaluating
         {
@@ -25,11 +26,23 @@ namespace SaS1Resalter
         public static Dictionary<string, double> For(Character c)
         {
             if (c == null || c.playerIdx < 0 || c.stats == null || _evaluating) return Empty;
-            if (!AffixLibrary.MayHaveAffixes()) return Empty;
+            if (!AffixLibrary.MayHaveAffixes() && !PotionBuffState.HasActive(c)) return Empty;
             _evaluating = true;
             try
             {
-                return AffixLibrary.Totals(c);
+                var totals = AffixLibrary.MayHaveAffixes()
+                    ? AffixLibrary.Totals(c)
+                    : Empty;
+                var active = PotionBuffState.ActiveTotals(c);
+                if (active.Count == 0) return totals;
+                var merged = new Dictionary<string, double>(totals);
+                foreach (var pair in active)
+                {
+                    double current;
+                    merged.TryGetValue(pair.Key, out current);
+                    merged[pair.Key] = current + pair.Value;
+                }
+                return merged;
             }
             catch (Exception ex)
             {
@@ -164,42 +177,6 @@ namespace SaS1Resalter
             __result = (__result + (float)add) * (1f + (float)mult);
         }
 
-        [HarmonyPatch(
-            typeof(CharStatsAttackVals),
-            nameof(CharStatsAttackVals.GetDefaultAttackVal)
-        )]
-        [HarmonyPostfix]
-        private static void GetDefaultAttackValPostfix(
-            CharStatsAttackVals __instance,
-            Player p,
-            Particle particle,
-            int type,
-            float elementalRingFac,
-            ref float __result
-        )
-        {
-            var c = RulesAccess.AttackValsCharacter(__instance);
-            if (c == null || c.playerIdx < 0) return;
-            var totals = AffixValues.For(c);
-            if (totals.Count == 0) return;
-            string typeEid;
-            switch (type)
-            {
-                case 0: typeEid = "MULT_BLUNT_ATK"; break;
-                case 2: typeEid = "MULT_FIRE_ATK"; break;
-                case 3: typeEid = "MULT_LIT_ATK"; break;
-                case 5: typeEid = "MULT_POISON_ATK"; break;
-                case 6: typeEid = "MULT_SLASH_ATK"; break;
-                case 8: typeEid = "MULT_HOLY_ATK"; break;
-                case 9: typeEid = "MULT_ARCANE_ATK"; break;
-                default: typeEid = null; break;
-            }
-            double mult = AffixRules.Get(totals, "MULT_ALL_TYPE_ATK")
-                + AffixRules.Get(totals, "MULT_MELEE_ATK_DAM");
-            if (typeEid != null) mult += AffixRules.Get(totals, typeEid);
-            if (mult != 0.0) __result *= 1f + (float)mult;
-        }
-
         [HarmonyPatch(typeof(CharStatsAttackVals), nameof(CharStatsAttackVals.GetAttackPoiseDamage))]
         [HarmonyPostfix]
         private static void GetAttackPoiseDamagePostfix(
@@ -214,7 +191,8 @@ namespace SaS1Resalter
             if (totals.Count == 0) return;
             __result = (__result + (float)AffixRules.Get(totals, "ADD_STAGGER_ATK"))
                 * (1f + (float)AffixRules.Get(totals, "MULT_STAGGER_ATK")
-                    + (float)AffixRules.Get(totals, "POTION_BUFF_GOLDEN_STAGGER"));
+                    + (float)AffixRules.Get(totals, "POTION_BUFF_GOLDEN_STAGGER")
+                    + (float)AffixRules.Get(totals, "POTION_ENCHANT_MULT_STAGGER"));
         }
 
         [HarmonyPatch(typeof(PlayerStats), "GetDropRate", new Type[] { })]
@@ -257,7 +235,9 @@ namespace SaS1Resalter
             if (c == null || c.playerIdx < 0) return;
             var totals = AffixValues.For(c);
             if (totals.Count == 0) return;
-            double mult = AffixRules.Get(totals, "MULT_MAGIC_DAM");
+            double mult =
+                AffixRules.Get(totals, "MULT_MAGIC_DAM")
+                + AffixRules.Get(totals, "POTION_BUFF_MULT_MAGIC_DAM");
             if (mult != 0.0) __result *= 1f + (float)mult;
         }
 
@@ -265,23 +245,57 @@ namespace SaS1Resalter
         [HarmonyPostfix]
         private static void HitDamagePostfix(Character c, Particle p, bool block)
         {
-            if (c == null || c.playerIdx > -1 || p == null || p.owner < 0) return;
-            bool weapon = p.type == 5 || p.type == 11 || p.type == 117 || p.type == 126;
+            if (c == null || p == null || p.owner < 0) return;
             var characters = ProjectTower.character.CharMgr.character;
             if (characters == null || p.owner >= characters.Length) return;
             var attacker = characters[p.owner];
-            if (attacker == null || attacker.playerIdx < 0) return;
-            var totals = AffixValues.For(attacker);
-            if (totals.Count == 0) return;
-            var owner = attacker.GetPlayer();
-            if (owner == null || owner.stats == null) return;
-            string suffix = weapon ? "_ATK" : "_SPELL";
+            if (attacker == null) return;
             float hitTotal = 0f;
             var hVal = ProjectTower.hit.HitManager.hVal;
             if (hVal != null)
             {
                 for (int i = 0; i < hVal.Length; i++)
                     if (hVal[i] > 0f) hitTotal += hVal[i];
+            }
+            if (c.playerIdx > -1 && attacker.playerIdx < 0 && hitTotal > 0f)
+            {
+                var defenderTotals = AffixValues.For(c);
+                if (defenderTotals.Count > 0)
+                {
+                    double thorns = AffixRules.Get(defenderTotals, "MULT_THORNS_GETHIT");
+                    if (thorns > 0.0)
+                    {
+                        float oldHp = attacker.hp;
+                        attacker.hp -= hitTotal * (float)thorns;
+                        HitFunctions.CheckSalt75(attacker, oldHp);
+                    }
+                }
+                return;
+            }
+            if (c.playerIdx > -1 || attacker.playerIdx < 0) return;
+            bool weapon =
+                p.type == 5
+                || p.type == 11
+                || p.type == 117
+                || p.type == 126
+                || p.type == 61;
+            var totals = AffixValues.For(attacker);
+            if (totals.Count == 0) return;
+            var owner = attacker.GetPlayer();
+            if (owner == null || owner.stats == null) return;
+            string suffix = weapon ? "_ATK" : "_SPELL";
+            if (hitTotal > 0f)
+            {
+                double manahit = AffixRules.Get(
+                    totals,
+                    weapon ? "POTION_BUFF_MANAHIT_ATK" : "POTION_BUFF_MANAHIT_SPELL"
+                );
+                if (manahit > 0.0)
+                {
+                    float maxMp = RulesAccess.GetMP(owner.stats);
+                    float gain = (float)(manahit * hitTotal);
+                    attacker.mp = Math.Min(maxMp, attacker.mp + gain);
+                }
             }
             float hpGain =
                 (float)AffixRules.Get(totals, "ADD_HP_HIT" + suffix)

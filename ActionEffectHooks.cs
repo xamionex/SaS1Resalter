@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using LootEdit;
 using LootEdit.loot;
@@ -17,6 +18,22 @@ namespace SaS1Resalter
     /// charge release. Built-in effects reuse the existing ScriptVm cast host. Ammo consumption
     /// follows the vanilla loadout slot logic and unknown effect names keep the vanilla path.
     /// </summary>
+    internal static class RangedShotContext
+    {
+        [ThreadStatic]
+        public static float BowCharge;
+
+        public static float DistanceFactor()
+        {
+            var sheet = RulesLibrary.CharacterSheet;
+            if (sheet.IsEmpty || !sheet.Bool("chargeAttacks", "Bow_BowsUseChargeup", false))
+                return 1f;
+            if (!sheet.Has("chargeAttacks", "Bow_ArrowDistanceRatio")) return 1f;
+            float ratio = sheet.Number("chargeAttacks", "Bow_ArrowDistanceRatio", 1.5f);
+            return AffixFormulas.BowArrowSpeed(1f, BowCharge, ratio);
+        }
+    }
+
     [HarmonyPatch]
     public static class ActionEffectHooks
     {
@@ -84,10 +101,12 @@ namespace SaS1Resalter
             if (c == null || c.playerIdx < 0 || c.equipment == null) return true;
             if (!IsRangedTrigger(trig)) return true;
             var player = c.GetPlayer();
+            float bowCharge = BowChargeState.Get(c);
+            RangedShotContext.BowCharge = bowCharge;
 
             if (c.script != null)
             {
-                float charge = c.script.chargeVal;
+                float charge = Math.Max(bowCharge, c.script.chargeVal);
                 if (c.update != null) charge = Math.Max(charge, c.update.chargeVal);
                 if (charge > 0.1f)
                 {
@@ -95,6 +114,29 @@ namespace SaS1Resalter
                     if (!string.IsNullOrEmpty(release))
                         AffixEffects.SpawnEffect(c, location, release);
                 }
+            }
+
+            string overrideEffect = WeaponProperty(c, "WEAPON_MISSILE_EFFECT_OVERRIDE");
+            if (string.IsNullOrEmpty(overrideEffect))
+            {
+                string linked = WeaponProperty(c, "GUNBLADE_RANGED_OVERRIDE");
+                if (!string.IsNullOrEmpty(linked))
+                {
+                    overrideEffect = linked;
+                    if (
+                        !ActionEffectLibrary.HasBuiltin(linked)
+                        && ActionEffectLibrary.GetItemScript(linked) == null
+                        && ActionEffectLibrary.GetSpellScript(linked) == null
+                    )
+                        overrideEffect = "FlintShot";
+                }
+            }
+            if (!string.IsNullOrEmpty(overrideEffect))
+            {
+                AffixEffects.SpawnEffect(c, location, overrideEffect);
+                BowChargeState.Reset(c);
+                __result = true;
+                return false;
             }
 
             if (player == null || player.playerInv == null) return true;
@@ -139,6 +181,7 @@ namespace SaS1Resalter
             {
                 var host = new SaS1SpellHost(c, location, straj, -1, -1, ammoFlags);
                 SpellEventPatch.RunEvent(-1, () => new ScriptVm(script, host).RunEvent("cast"));
+                BowChargeState.Reset(c);
                 __result = true;
             }
             catch (Exception ex)
@@ -147,6 +190,14 @@ namespace SaS1Resalter
                 __result = true;
             }
             return false;
+        }
+
+        [HarmonyPatch(typeof(CharTrigRangedAtks), nameof(CharTrigRangedAtks.TryTrigs))]
+        [HarmonyPostfix]
+        private static void TryTrigsPostfix(Character c, bool __result)
+        {
+            if (c != null && __result) BowChargeState.Reset(c);
+            RangedShotContext.BowCharge = 0f;
         }
 
         [HarmonyPatch(
@@ -195,9 +246,54 @@ namespace SaS1Resalter
                     return;
                 LastWeaponArt[c.ID] = now;
             }
+            bool strong = charKeys.keyStrong;
             charKeys.keyAttack = false;
             charKeys.keyStrong = false;
+            c.anim.SetAnimation(strong ? "strong" : "attack", true);
             AffixEffects.SpawnEffect(c, c.loc + new Vector2(c.face == 1 ? 30f : -30f, -40f), property);
+        }
+    }
+
+    [HarmonyPatch]
+    public static class RangedArrowSpeedPatch
+    {
+        [HarmonyPatch(typeof(CharTrigRangedAtks), nameof(CharTrigRangedAtks.TryTrigs))]
+        [HarmonyPrefix]
+        private static void TryTrigsPrefix(Character c)
+        {
+            if (c == null) return;
+            RangedShotContext.BowCharge = BowChargeState.Get(c);
+        }
+
+        private static float Arrow1200()
+        {
+            return 1200f * RangedShotContext.DistanceFactor();
+        }
+
+        private static float Arrow1600()
+        {
+            return 1600f * RangedShotContext.DistanceFactor();
+        }
+
+        private static MethodInfo M(string name)
+        {
+            return AccessTools.Method(typeof(RangedArrowSpeedPatch), name);
+        }
+
+        [HarmonyPatch(typeof(CharTrigRangedAtks), nameof(CharTrigRangedAtks.TryTrigs))]
+        [HarmonyTranspiler]
+        private static IEnumerable<CodeInstruction> TryTrigsTranspiler(
+            IEnumerable<CodeInstruction> instructions
+        )
+        {
+            var result = RulesIl.ReplaceFloatWithGetter(
+                instructions,
+                1200f,
+                M("Arrow1200"),
+                3
+            );
+            result = RulesIl.ReplaceFloatWithGetter(result, 1600f, M("Arrow1600"), 1);
+            return result;
         }
     }
 }

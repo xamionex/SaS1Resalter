@@ -41,6 +41,20 @@ namespace SaS1Resalter
 
         private static float GreaterPain()
         {
+            if (
+                _landing != null
+                && _landing.playerIdx > -1
+                && RulesAccess.FallingDeath(_landing)
+                && FallAltPain.OnFallNoDeath(_landing)
+            )
+            {
+                float altPain = RulesLibrary.CharacterSheet.Number(
+                    "fallDamage",
+                    "fall_DeathAltPain",
+                    0.99f
+                );
+                return Scale(altPain);
+            }
             return Scale(RulesLibrary.CharacterSheet.Number("fallDamage", "fall_GreaterPain", 0.49f));
         }
 

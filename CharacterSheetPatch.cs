@@ -679,7 +679,12 @@ namespace SaS1Resalter
             var p = c.GetPlayer();
             if (p == null) return true;
             float hp = RulesAccess.GetHP(p.stats);
-            float ratio = sheet.Number("WoundsAndFatigue", "Wounds_MaximumHP", 0.5f);
+            float baseRatio = sheet.Number("WoundsAndFatigue", "Wounds_MaximumHP", 0.5f);
+            var totals = AffixValues.For(c);
+            float barMult = totals.Count > 0
+                ? 1f + (float)AffixRules.Get(totals, "MULT_WOUND_BAR")
+                : 1f;
+            float ratio = AffixFormulas.WoundOrFatigueLimit(baseRatio, barMult);
             float limit = hp * ratio;
             if (c.hpCapDmg > limit) c.hpCapDmg = limit;
             __result = hp - c.hpCapDmg;
@@ -763,15 +768,30 @@ namespace SaS1Resalter
             if (hp > 0f && c.hp <= 0f && c.grabbedByExe > -1) c.hp = 1f;
             if (c.playerIdx > -1)
             {
-                float num = sheet.Number("WoundsAndFatigue", "Wounds_DamageRatio", 0.1f);
-                if (c.stats.GetRingFlag(28)) num *= 0.5f;
-                c.hpCapDmg += p * num;
+                float woundRatio = sheet.Number("WoundsAndFatigue", "Wounds_DamageRatio", 0.1f);
+                if (c.stats.GetRingFlag(28)) woundRatio *= 0.5f;
+                var totals = AffixValues.For(c);
+                if (totals.Count > 0)
+                {
+                    float dim = (float)AffixRules.Get(totals, "DIM_DAM_TO_WOUND_COST");
+                    woundRatio = AffixFormulas.DiminishingRatio(woundRatio, dim);
+                }
+                c.hpCapDmg += p * woundRatio;
             }
             else
             {
                 ProjectTower.hit.HitFunctions.CheckSalt75(c, hp);
             }
             return false;
+        }
+
+        private static bool IsRollAnim(string anim)
+        {
+            return anim == "roll"
+                || anim == "lroll"
+                || anim == "mroll"
+                || anim == "froll"
+                || anim == "dodge";
         }
 
         [HarmonyPatch(typeof(CharUpdate), "BurnStamina")]
@@ -783,33 +803,75 @@ namespace SaS1Resalter
         )
         {
             var c = RulesAccess.CharUpdateCharacter(__instance);
-            if (c != null)
+            var sheet = RulesLibrary.CharacterSheet;
+            var totals = c != null ? AffixValues.For(c) : AffixValues.Empty;
+            float mult = 1f;
+            if (c != null && c.playerIdx > -1)
             {
-                var totals = AffixValues.For(c);
+                bool charging = c.script != null && c.script.chargeVal > 0.1f;
                 if (totals.Count > 0)
                 {
-                    float mult = 1f;
                     double dim = AffixRules.Get(totals, "DIM_GLOBAL_STAM_COST");
                     if (dim != 0.0) mult *= Math.Max(0f, 1f + (float)dim);
                     double chargeCost = AffixRules.Get(totals, "MULT_CHARGEUP_ATK_STAM_COST");
-                    if (chargeCost != 0.0 && c.script != null && c.script.chargeVal > 0.1f)
+                    if (chargeCost != 0.0 && charging)
                         mult *= Math.Max(0f, 1f + (float)chargeCost);
-                    if (Math.Abs(mult - 1f) > 0.0001f) staminaBurn *= mult;
+                    string anim = c.anim != null ? c.anim.animName : "";
+                    if (IsRollAnim(anim))
+                    {
+                        double roll = AffixRules.Get(totals, "MULT_ROLL_STAM_COST");
+                        if (roll != 0.0) mult *= Math.Max(0f, 1f + (float)roll);
+                    }
+                    else if (c.anim != null && c.anim.IsAttackingMeleeAnim())
+                    {
+                        double melee = AffixRules.Get(totals, "MULT_MELEE_STAM_COST");
+                        if (melee != 0.0) mult *= Math.Max(0f, 1f + (float)melee);
+                    }
+                    else if (c.anim != null && c.anim.IsAttackingRangedAnim())
+                    {
+                        double ranged = AffixRules.Get(totals, "MULT_RANGED_STAM_COST");
+                        if (ranged != 0.0) mult *= Math.Max(0f, 1f + (float)ranged);
+                    }
+                    else if (
+                        c.anim != null
+                        && (c.anim.IsAttackingSpellAnim() || anim == "chant" || anim == "fchant")
+                    )
+                    {
+                        double spell = AffixRules.Get(totals, "MULT_SPELL_STAM_COST");
+                        if (spell != 0.0) mult *= Math.Max(0f, 1f + (float)spell);
+                    }
+                }
+                if (
+                    charging
+                    && !sheet.IsEmpty
+                    && sheet.Has("chargeAttacks", "Melee_StaminaRatio")
+                )
+                {
+                    float ratio = sheet.Number("chargeAttacks", "Melee_StaminaRatio", 1.25f);
+                    float charge = c.script.chargeVal;
+                    if (charge > 1f) charge = 1f;
+                    mult *= 1f + charge * (ratio - 1f);
                 }
             }
-            var sheet = RulesLibrary.CharacterSheet;
-            if (sheet.IsEmpty) return true;
-            if (
-                !sheet.Has("WoundsAndFatigue", "Fatigue_StaminaRatio")
-                && !sheet.Has("WoundsAndFatigue", "Fatigue_MaxSP")
-                && !sheet.Has("stamina", "StaminaCanGoNegative")
-            )
-                return true;
+            if (Math.Abs(mult - 1f) > 0.0001f) staminaBurn *= mult;
+
+            bool hasAffixFatigue =
+                totals.Count > 0
+                && (AffixRules.Get(totals, "DIM_STAMINA_TO_FATIGUE_COST") != 0.0
+                    || AffixRules.Get(totals, "MULT_FATIGUE_BAR") != 0.0);
+            bool hasSheetRules =
+                !sheet.IsEmpty
+                && (
+                    sheet.Has("WoundsAndFatigue", "Fatigue_StaminaRatio")
+                    || sheet.Has("WoundsAndFatigue", "Fatigue_MaxSP")
+                    || sheet.Has("stamina", "StaminaCanGoNegative")
+                );
+            if (!hasSheetRules && !hasAffixFatigue) return true;
             if (c == null) return true;
             if (c.stamina > __instance.gSP) __instance.gSP = c.stamina;
             float maxSp = c.stats.GetMaxSP();
             if (c.stamina > maxSp) c.stamina = maxSp;
-            bool canGoNegative = sheet.Bool("stamina", "StaminaCanGoNegative", true);
+            bool canGoNegative = sheet.IsEmpty || sheet.Bool("stamina", "StaminaCanGoNegative", true);
             if (c.stamina >= -staminaBurn)
             {
                 c.stamina -= staminaBurn;
@@ -820,8 +882,16 @@ namespace SaS1Resalter
             {
                 float ratio = sheet.Number("WoundsAndFatigue", "Fatigue_StaminaRatio", 0.0025f);
                 if (c.stats.GetRingFlag(29)) ratio *= 0.4f;
+                float dimCost = totals.Count > 0
+                    ? (float)AffixRules.Get(totals, "DIM_STAMINA_TO_FATIGUE_COST")
+                    : 0f;
+                ratio = AffixFormulas.DiminishingRatio(ratio, dimCost);
                 float fatigue = staminaBurn * ratio;
-                float maxFatigue = sheet.Number("WoundsAndFatigue", "Fatigue_MaxSP", 0.5f);
+                float baseMax = sheet.Number("WoundsAndFatigue", "Fatigue_MaxSP", 0.5f);
+                float barMult = totals.Count > 0
+                    ? 1f + (float)AffixRules.Get(totals, "MULT_FATIGUE_BAR")
+                    : 1f;
+                float maxFatigue = AffixFormulas.WoundOrFatigueLimit(baseMax, barMult);
                 if (c.spCapDmg < maxSp * maxFatigue) c.spCapDmg += fatigue;
             }
             c.staminaHold = staminaHold;

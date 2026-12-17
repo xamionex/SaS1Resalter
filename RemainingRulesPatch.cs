@@ -366,7 +366,7 @@ namespace SaS1Resalter
             if (!sheet.Bool("chargeAttacks", "Bow_BowsUseChargeup", false)) return;
             var c = RulesAccess.AttackValsCharacter(__instance);
             if (c == null || c.playerIdx < 0) return;
-            float charge = 0f;
+            float charge = BowChargeState.Get(c);
             if (c.script != null) charge = Math.Max(charge, c.script.chargeVal);
             if (c.update != null) charge = Math.Max(charge, c.update.chargeVal);
             if (charge <= 0.1f) return;
@@ -412,22 +412,37 @@ namespace SaS1Resalter
 
         [HarmonyPatch(typeof(HitAnim), nameof(HitAnim.DoHitAnim))]
         [HarmonyPostfix]
-        private static void DoHitAnimPostfix(Character c)
+        private static void DoHitAnimPostfix(Character c, Particle p)
         {
-            if (c == null || c.playerIdx > -1) return;
+            if (c == null) return;
+            var sheet = RulesLibrary.CharacterSheet;
             var globals = RulesLibrary.Globals;
-            if (globals.IsEmpty) return;
-            if (
-                globals.Has("staggerMonsterRules", "Stagger_EnemyPoiseBreakResetRatio")
-                && c.poise > 0f
-            )
+            if (c.playerIdx < 0)
             {
-                c.poise *= globals.Number(
-                    "staggerMonsterRules",
-                    "Stagger_EnemyPoiseBreakResetRatio",
-                    1f
-                );
+                if (StaggerStatePatch.WasPoiseBroken) StaggerPoiseState.OnPoiseBreak(c);
+                return;
             }
+            if (p == null || c.stats == null) return;
+            bool hasPoiseRatio = !sheet.IsEmpty && sheet.Has("stagger", "Stagger_BigHitPoiseRatio");
+            bool hasWeightRatio = !sheet.IsEmpty && sheet.Has("stagger", "Stagger_BigHitWeightRatio");
+            if (!hasPoiseRatio && !hasWeightRatio) return;
+            if (HitFunctions.GetBigHit(p) == 0) return;
+            float poiseRatio = sheet.Number("stagger", "Stagger_BigHitPoiseRatio", 0f);
+            float weightRatio = sheet.Number("stagger", "Stagger_BigHitWeightRatio", 0f);
+            if (poiseRatio <= 0f && weightRatio <= 0f) return;
+            float maxPoise = c.stats.GetMaxPoise();
+            float poiseFactor = maxPoise <= 0f ? 0f : maxPoise / (maxPoise + RulesAccess.PoiseDivisor());
+            float weightPerc = RulesAccess.GetWeightPerc(c, null);
+            float reduction = AffixFormulas.BigHitReduction(
+                poiseFactor,
+                weightPerc,
+                poiseRatio,
+                weightRatio
+            );
+            if (reduction <= 0f) return;
+            float factor = 1f - reduction;
+            c.traj.X *= factor;
+            c.traj.Y *= factor;
         }
     }
 
@@ -759,6 +774,44 @@ namespace SaS1Resalter
             {
                 factor *= 1f + globals.Number("defiledFlaskRules", "DefiledBonusDamageRatio", 0.25f);
             }
+            if (ownerIsPlayer && c.playerIdx < 0)
+            {
+                var attackerTotals = AffixValues.For(attacker);
+                if (attackerTotals.Count > 0)
+                {
+                    bool melee = p.type == 5;
+                    bool ranged = p.type == 11 || p.type == 117 || p.type == 126;
+                    bool thrown = p.type == 61;
+                    double critChance;
+                    double critDamage;
+                    if (melee)
+                    {
+                        critChance = AffixRules.Get(attackerTotals, "MULT_MELEE_ATK_CRIT_CHANCE");
+                        critDamage = AffixRules.Get(attackerTotals, "MULT_MELEE_ATK_CRIT_DAM");
+                    }
+                    else if (ranged || thrown)
+                    {
+                        critChance = AffixRules.Get(attackerTotals, "MULT_HUNTER_ATK_CRIT_CHANCE");
+                        critDamage = AffixRules.Get(attackerTotals, "MULT_HUNTER_ATK_CRIT_DAM");
+                    }
+                    else
+                    {
+                        critChance = AffixRules.Get(attackerTotals, "MULT_SPELL_CRIT_CHANCE");
+                        critDamage = AffixRules.Get(attackerTotals, "MULT_SPELL_CRIT_DAM");
+                    }
+                    double chance = AffixFormulas.CritChance(critChance);
+                    if (chance > 0.0 && RulesAccess.RandChance((float)chance))
+                        factor *= (float)AffixFormulas.CritDamageMultiplier(critDamage, true);
+                    double pierce = 0.0;
+                    if (ranged) pierce = AffixRules.Get(attackerTotals, "CHANCE_PIERCING_ARROWS");
+                    else if (thrown) pierce = AffixRules.Get(attackerTotals, "CHANCE_PIERCING_DAGGERS");
+                    if (pierce > 0.0)
+                    {
+                        int pass = PierceTracker.Record(p);
+                        if (pass > 0) factor *= (float)Math.Pow(pierce, pass);
+                    }
+                }
+            }
             if (
                 Math.Abs(factor - 1f) > 0.0001f
                 && ProjectTower.hit.HitManager.hVal != null
@@ -826,8 +879,8 @@ namespace SaS1Resalter
                     0.75f,
                     new[]
                     {
-                        AccessTools.Method(typeof(DamageVarianceAndElementalPatch), "FireBurstRatio"),
                         AccessTools.Method(typeof(DamageVarianceAndElementalPatch), "LitBurstRatio"),
+                        AccessTools.Method(typeof(DamageVarianceAndElementalPatch), "FireBurstRatio"),
                     },
                     out current
                 )
@@ -843,30 +896,14 @@ namespace SaS1Resalter
                     0.25f,
                     new[]
                     {
-                        AccessTools.Method(typeof(DamageVarianceAndElementalPatch), "FireDotRatio"),
                         AccessTools.Method(typeof(DamageVarianceAndElementalPatch), "LitDotRatio"),
+                        AccessTools.Method(typeof(DamageVarianceAndElementalPatch), "FireDotRatio"),
                     },
                     out next
                 )
             )
             {
                 Plugin.Instance?.Log.LogWarning("[Rules] HitDamage.Damage: elemental dot pattern not found.");
-                return source;
-            }
-            current = next;
-            if (
-                !TryReplaceFloat(
-                    current,
-                    2f,
-                    new[]
-                    {
-                        AccessTools.Method(typeof(DamageVarianceAndElementalPatch), "PoisonDotRatio"),
-                    },
-                    out next
-                )
-            )
-            {
-                Plugin.Instance?.Log.LogWarning("[Rules] HitDamage.Damage: poison dot pattern not found.");
                 return source;
             }
             return next;

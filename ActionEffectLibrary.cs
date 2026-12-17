@@ -49,6 +49,11 @@ namespace SaS1Resalter
             return TryBuiltin(effectName, out script) ? script : null;
         }
 
+        public static bool HasBuiltin(string effectName)
+        {
+            return TryBuiltin(effectName, out _);
+        }
+
         private static string ReadEffect(string file, string rootKey, string fieldKey, string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
@@ -250,39 +255,59 @@ namespace SaS1Resalter
             );
             map["waterpot"] = Script(
                 "builtin_item_water_pot",
-                Call("play_sound", Str("splash")),
-                Area(120, 8, "holy")
+                Call("throw_projectile", Str("waterpot"))
             );
             map["firepot"] = Script(
                 "builtin_item_fire_pot",
-                Projectile("firepot", 600),
-                Area(100, 10, "fire")
+                Call("throw_projectile", Str("firepot"))
             );
             map["grenado"] = Script(
                 "builtin_item_grenado",
-                Projectile("grenade", 500),
-                Area(120, 15, "blunt")
+                Call("throw_projectile", Str("grenado"))
             );
             map["litpod"] = Script(
                 "builtin_item_lit_pod",
                 Projectile("lit_storm", 700),
                 Area(80, 8, "lightning")
             );
-            map["firedagger"] = Script("builtin_item_fire_dagger", Projectile("bolt", 1200));
-            map["poisondagger"] = Script("builtin_item_poison_dagger", Projectile("bolt", 1200));
-            map["creedpoisondagger"] = Script("builtin_item_creed_poison_dagger", Projectile("bolt", 1200));
-            map["dagger"] = Script("builtin_item_dagger", Projectile("bolt", 1200));
-            map["flyingaxe"] = Script("builtin_item_flying_axe", Projectile("bolt", 1000));
+            map["firedagger"] = Script(
+                "builtin_item_fire_dagger",
+                Call("throw_projectile", Str("firedagger"))
+            );
+            map["poisondagger"] = Script(
+                "builtin_item_poison_dagger",
+                Call("throw_projectile", Str("poisondagger"))
+            );
+            map["creedpoisondagger"] = Script(
+                "builtin_item_creed_poison_dagger",
+                Call("throw_projectile", Str("creedpoisondagger"))
+            );
+            map["dagger"] = Script(
+                "builtin_item_dagger",
+                Call("throw_projectile", Str("dagger"))
+            );
+            map["flyingaxe"] = Script(
+                "builtin_item_flying_axe",
+                Call("throw_projectile", Str("flyingaxe"))
+            );
             map["firestar"] = Script("builtin_item_fire_star", Projectile("fireball", 900));
-            map["potato"] = Script("builtin_item_potato", Projectile("bolt", 1000));
+            map["potato"] = Script(
+                "builtin_item_potato",
+                Call("throw_projectile", Str("potato"))
+            );
             map["expungeenchant"] = Script("builtin_item_expunge_enchant", Call("expunge_enchant"));
-            foreach (var ammoName in new[]
+            foreach (var ammoEntry in new[]
             {
-                "arrow", "arrowfire", "arrowpoison", "arrowsteel",
-                "bolt", "boltfire", "boltpoison", "darkarrows",
-                "flintshot", "flintshotlit", "flintshotpoison",
+                new[] { "arrow", "10" }, new[] { "arrowfire", "12" },
+                new[] { "arrowpoison", "14" }, new[] { "arrowsteel", "10" },
+                new[] { "bolt", "10" }, new[] { "boltfire", "12" },
+                new[] { "boltpoison", "14" }, new[] { "darkarrows", "17" },
+                new[] { "flintshot", "10" }, new[] { "flintshotlit", "13" },
+                new[] { "flintshotpoison", "14" },
             })
             {
+                string ammoName = ammoEntry[0];
+                int elementFlag = int.Parse(ammoEntry[1]);
                 map[ammoName] = Script(
                     "builtin_ammo_" + ammoName,
                     Call(
@@ -291,7 +316,22 @@ namespace SaS1Resalter
                         HostCall("cast_y"),
                         HostCall("aim_angle"),
                         Num(1200),
-                        HostCall("ammo_flags")
+                        HostCall("ammo_flags_with", Num(elementFlag))
+                    )
+                );
+            }
+            for (int icon = 1; icon <= 28; icon++)
+            {
+                map["icon_" + icon] = Script(
+                    "builtin_icon_" + icon,
+                    Call("claim_sanctuary", Num(icon)),
+                    Call(
+                        "spawn_effect",
+                        Str("sanctuary_claim"),
+                        HostCall("cast_x"),
+                        HostCall("cast_y"),
+                        Num(0),
+                        Num(1)
                     )
                 );
             }

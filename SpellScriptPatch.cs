@@ -10,6 +10,7 @@ using ProjectTower.character;
 using ProjectTower.character.trigs.activators;
 using ProjectTower.hit;
 using ProjectTower.particles;
+using ProjectTower.player;
 
 namespace SaS1Resalter
 {
@@ -316,6 +317,12 @@ namespace SaS1Resalter
                     }
                 case "ammo_flags":
                     return Val.Number(_ammoFlags);
+                case "ammo_flags_with":
+                    {
+                        int extra = args.Length > 0 ? (int)ArgNum(args, 0) : _ammoFlags;
+                        if (_ammoFlags == 10 || _ammoFlags <= 0) return Val.Number(extra);
+                        return Val.Number(_ammoFlags);
+                    }
                 case "spawn_arrow":
                     {
                         var x = (float)ArgNum(args, 0);
@@ -323,11 +330,68 @@ namespace SaS1Resalter
                         var angle = (double)ArgNum(args, 2);
                         var speed = (float)ArgNum(args, 3);
                         var flags = args.Length > 4 ? (int)ArgNum(args, 4) : _ammoFlags;
+                        speed *= BowChargePatch.SpeedFactor(_c);
                         var rad = angle * Math.PI / 180.0;
                         var dir = new Vector2((float)Math.Cos(rad), (float)Math.Sin(rad));
                         ParticleManager.AddNormalParticle(11, new Vector2(x, y), dir * speed, 0f, 0f, flags, _c.ID);
                         return Val.Bool(true);
                     }
+                case "throw_projectile":
+                    {
+                        var kind = (ArgStr(args, 0) ?? "").Trim().ToLowerInvariant();
+                        int particleType;
+                        int flags;
+                        float speed;
+                        switch (kind)
+                        {
+                            case "firepot":
+                                particleType = 53; flags = 0; speed = 1000f;
+                                break;
+                            case "waterpot":
+                                particleType = 62; flags = 0; speed = 1000f;
+                                break;
+                            case "grenado":
+                                particleType = 55; flags = 0; speed = 800f;
+                                break;
+                            case "dagger":
+                                particleType = 61; flags = 61; speed = 1600f;
+                                break;
+                            case "poisondagger":
+                                particleType = 61; flags = 62; speed = 1600f;
+                                break;
+                            case "firedagger":
+                                particleType = 61; flags = 63; speed = 1600f;
+                                break;
+                            case "creedpoisondagger":
+                                particleType = 61; flags = 69; speed = 1600f;
+                                break;
+                            case "potato":
+                                particleType = 61; flags = 94; speed = 1600f;
+                                break;
+                            case "flyingaxe":
+                                particleType = 61; flags = 95; speed = 1600f;
+                                break;
+                            default:
+                                return Val.Bool(false);
+                        }
+                        var dir = _straj;
+                        if (dir.LengthSquared() < 0.0001f)
+                            dir = new Vector2(_c.face == 1 ? 1f : -1f, 0f);
+                        dir.Normalize();
+                        ParticleManager.AddNormalParticle(
+                            particleType,
+                            _location,
+                            dir * speed,
+                            0f,
+                            0f,
+                            flags,
+                            _c.ID
+                        );
+                        return Val.Bool(true);
+                    }
+                case "claim_sanctuary":
+                    ClaimSanctuary((int)ArgNum(args, 0));
+                    return Val.Bool(true);
                 case "respawn_x":
                 case "respawn_y":
                     {
@@ -385,6 +449,66 @@ namespace SaS1Resalter
         public double NextRandom()
         {
             return _rng.NextDouble();
+        }
+
+        private void ClaimSanctuary(int icon)
+        {
+            try
+            {
+                var player = _c != null ? _c.GetPlayer() : null;
+                if (player == null) return;
+                var mapMgrType = AccessTools.TypeByName("ProjectTower.map.MapMgr");
+                if (mapMgrType == null) return;
+                var mgrField = AccessTools.Field(mapMgrType, "sanctuaryMgr");
+                var mgr = mgrField != null ? mgrField.GetValue(null) : null;
+                if (mgr == null) return;
+                var getIn = AccessTools.Method(mgr.GetType(), "GetSanctuaryIn", new[] { typeof(Character) });
+                if (getIn == null) return;
+                int index = (int)getIn.Invoke(mgr, new object[] { _c });
+                if (index < 0) return;
+                var sanctuariesField = AccessTools.Field(mgr.GetType(), "sanctuaries");
+                var array = sanctuariesField != null ? sanctuariesField.GetValue(mgr) as Array : null;
+                if (array == null || index >= array.Length) return;
+                var sanctuary = array.GetValue(index);
+                if (sanctuary == null) return;
+                var sType = sanctuary.GetType();
+                var claim = AccessTools.Method(sType, "Claim", new[] { typeof(int), typeof(Player) });
+                if (claim != null) claim.Invoke(sanctuary, new object[] { icon, player });
+                var creedField = AccessTools.Field(sType, "creed");
+                var sanctuaryCreedField = AccessTools.Field(typeof(Player), "sanctuaryCreed");
+                if (creedField != null && sanctuaryCreedField != null)
+                {
+                    var creeds = sanctuaryCreedField.GetValue(player) as int[];
+                    if (creeds != null && index < creeds.Length)
+                    {
+                        creeds[index] = (int)creedField.GetValue(sanctuary);
+                        sanctuaryCreedField.SetValue(player, creeds);
+                    }
+                }
+                var refresh = AccessTools.Method(sType, "RefreshChar", new[] { typeof(Player) });
+                if (refresh != null) refresh.Invoke(sanctuary, new object[] { player });
+                var setBonuses = AccessTools.Method(
+                    typeof(Player),
+                    "SetSanctuaryBonuses",
+                    new[] { typeof(int) }
+                );
+                if (setBonuses != null)
+                {
+                    var zoneField = AccessTools.Field(typeof(Player), "zoneEnter");
+                    int zoneEnter = zoneField != null ? Convert.ToInt32(zoneField.GetValue(player)) : 0;
+                    setBonuses.Invoke(player, new object[] { zoneEnter });
+                }
+                var writeSave = AccessTools.Method(
+                    typeof(Player),
+                    "WriteCharSave",
+                    new[] { typeof(Character) }
+                );
+                if (writeSave != null) writeSave.Invoke(player, new object[] { _c });
+            }
+            catch (Exception ex)
+            {
+                Plugin.Instance?.Log.LogWarning("[ActionEffect] claim_sanctuary failed: " + ex.Message);
+            }
         }
 
         private IEnumerable<int> EnemyIds()

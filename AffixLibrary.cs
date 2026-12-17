@@ -274,6 +274,26 @@ namespace SaS1Resalter
             return AffixRules.Stack(new[] { source }, context, multiplicative, _log);
         }
 
+        public static List<AffixRow> ItemRows(string itemName)
+        {
+            var result = new List<AffixRow>();
+            if (string.IsNullOrEmpty(itemName)) return result;
+            RefreshItemAffixes();
+            lock (Gate)
+            {
+                List<AffixRow> rows;
+                if (_itemAffixes.TryGetValue(itemName, out rows) && rows != null)
+                    result.AddRange(rows);
+            }
+            return result;
+        }
+
+        public static Dictionary<string, double> ContextFor(Character c)
+        {
+            var player = c != null ? c.GetPlayer() : null;
+            return BuildContext(c, player);
+        }
+
         private static int ComputeSourceSignature(Character c, Player player)
         {
             unchecked

@@ -18,6 +18,7 @@ namespace SaS1Resalter.RulesVectors
             {
                 failures += RunAffixVectors(args[0]);
                 failures += RunRulesLibraryChecks();
+                failures += RunFormulaChecks();
             }
             catch (Exception ex)
             {
@@ -213,6 +214,47 @@ namespace SaS1Resalter.RulesVectors
                 try { Directory.Delete(dir, true); } catch { }
             }
             Console.WriteLine("RulesLibrary checks: " + (failures == 0 ? "passed" : failures + " failed"));
+            return failures;
+        }
+
+        private static int RunFormulaChecks()
+        {
+            int failures = 0;
+            Check(
+                ref failures,
+                Math.Abs(AffixFormulas.AttackDamageMultiplier(true, false, false, 0.1, 0.2, 0.3, 0.4, 0.5) - 1.6) < 0.0001,
+                "melee damage multiplier"
+            );
+            Check(
+                ref failures,
+                Math.Abs(AffixFormulas.AttackDamageMultiplier(false, true, false, 0.1, 0.2, 0.3, 0.4, 0.5) - 1.7) < 0.0001,
+                "ranged damage multiplier"
+            );
+            Check(
+                ref failures,
+                Math.Abs(AffixFormulas.AttackDamageMultiplier(false, false, true, 0.1, 0.0, 0.3, 0.4, 0.5) - 1.6) < 0.0001,
+                "throw damage multiplier"
+            );
+            Check(ref failures, Math.Abs(AffixFormulas.CritChance(1.5) - 1.0) < 0.0001, "crit chance clamp");
+            Check(ref failures, Math.Abs(AffixFormulas.CritChance(-0.2) - 0.0) < 0.0001, "crit chance negative");
+            Check(ref failures, Math.Abs(AffixFormulas.CritDamageMultiplier(0.5, true) - 1.5) < 0.0001, "crit damage");
+            Check(ref failures, Math.Abs(AffixFormulas.CritDamageMultiplier(0.5, false) - 1.0) < 0.0001, "no crit damage");
+            Check(ref failures, Math.Abs(AffixFormulas.ChargeRatio(10f, 1f, 1.25f) - 12.5f) < 0.001f, "charge ratio");
+            Check(ref failures, Math.Abs(AffixFormulas.ChargeRatio(10f, 0f, 1.25f) - 10f) < 0.001f, "charge ratio zero");
+            Check(ref failures, Math.Abs(AffixFormulas.BowArrowSpeed(1200f, 1f, 1.5f) - 1800f) < 0.001f, "bow distance");
+            Check(ref failures, Math.Abs(AffixFormulas.BigHitReduction(0.5f, 0.25f, 0.4f, 0.8f) - 0.2f) < 0.0001f, "big hit best value");
+            Check(ref failures, Math.Abs(AffixFormulas.WoundOrFatigueLimit(0.5f, 0.5f) - 0.75f) < 0.0001f, "wound bar limit");
+            Check(ref failures, Math.Abs(AffixFormulas.WoundOrFatigueLimit(0.5f, 1f) - 0.5f) < 0.0001f, "wound bar default");
+            Check(ref failures, Math.Abs(AffixFormulas.DiminishingRatio(0.1f, 1f) - 0.05f) < 0.0001f, "diminishing wound ratio");
+            Check(ref failures, AffixFormulas.BarrageLimit(11, 0.0) == 11, "barrage limit default");
+            Check(ref failures, AffixFormulas.BarrageLimit(11, 0.5) == 17, "barrage limit boosted");
+            float stamina;
+            float overflow = AffixFormulas.BlockStaminaOverflowDamage(50f, 20f, 0.5f, out stamina);
+            Check(ref failures, Math.Abs(stamina) < 0.001f && Math.Abs(overflow - 15f) < 0.001f, "stamina block overflow");
+            overflow = AffixFormulas.BlockStaminaOverflowDamage(20f, 50f, 0.5f, out stamina);
+            Check(ref failures, Math.Abs(stamina - 30f) < 0.001f && Math.Abs(overflow) < 0.001f, "stamina block absorb");
+            Check(ref failures, Math.Abs(AffixFormulas.BlockStaminaCost(10f, 2.5f, 2f) - 14.5f) < 0.001f, "block stamina cost");
+            Console.WriteLine("AffixFormulas checks: " + (failures == 0 ? "passed" : failures + " failed"));
             return failures;
         }
 
