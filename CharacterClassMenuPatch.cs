@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using MapEdit;
 using Microsoft.Xna.Framework;
@@ -11,11 +12,26 @@ namespace SaS1Resalter
 {
     /// <summary>
     /// Keeps the SelectClass menu list in sync with ClassCatalog.startingClass when custom
-    /// classes are appended, including a dynamic multi-column draw for lists beyond 8 entries.
+    /// classes are appended, including a vertical scrolling draw for lists beyond 8 entries.
     /// </summary>
     [HarmonyPatch]
     public static class CharacterClassMenuPatch
     {
+        private const int MaxVisibleRows = 10;
+
+        private sealed class ScrollState
+        {
+            public int ScrollIndex;
+            public int LastSelected = -1;
+            public bool Initialized;
+        }
+
+        private static readonly ConditionalWeakTable<SelectClass, ScrollState> States =
+            new ConditionalWeakTable<SelectClass, ScrollState>();
+
+        private static int Clamp(int value, int min, int max) =>
+            value < min ? min : value > max ? max : value;
+
         [HarmonyPatch(typeof(SelectClass), MethodType.Constructor)]
         [HarmonyPostfix]
         private static void ConstructorPostfix(SelectClass __instance)
@@ -96,15 +112,13 @@ namespace SaS1Resalter
 
         private static void DrawDynamic(SelectClass menu, Player p, float alpha)
         {
-            const int RowsPerColumn = 8;
             var items = menu.item;
             float hdFactor = ScrollManager.GetHdFactor();
             float rowHeight = 36f * hdFactor;
             int panelWidth = (int)(200f * hdFactor);
-            int columns = (items.Length + RowsPerColumn - 1) / RowsPerColumn;
-            int rows = Math.Min(RowsPerColumn, items.Length);
-            int height = rows * (int)rowHeight;
-            int gap = (int)(8f * hdFactor);
+            int total = items.Length;
+            int visibleRows = Math.Min(total, MaxVisibleRows);
+            int height = visibleRows * (int)rowHeight;
             int baseX = (int)(
                 ScrollManager.screenSize.X / 2f
                 - (float)(panelWidth / 2)
@@ -116,50 +130,85 @@ namespace SaS1Resalter
                 - 134f * hdFactor
                 + (float)((int)CreateCharacter.LINE * 3) * hdFactor
             );
-            bool overItem = false;
-            for (int column = 0; column < columns; column++)
+            var panel = new Rectangle(
+                baseX,
+                baseY,
+                panelWidth + (int)(2f * hdFactor),
+                height
+            );
+            var state = States.GetValue(menu, _ => new ScrollState());
+            var maxScroll = Math.Max(0, total - visibleRows);
+            if (!state.Initialized)
             {
-                Rectangle panel = new Rectangle(
-                    baseX + column * (panelWidth + gap),
-                    baseY,
-                    panelWidth + (int)(2f * hdFactor),
-                    height
+                state.Initialized = true;
+                state.LastSelected = menu.selected;
+            }
+            if (MouseInRect(p, panel) && (MouseMgr.isScrollUp > 0f || MouseMgr.isScrollDown > 0f))
+            {
+                var dir = MouseMgr.isScrollUp > 0f ? -1 : 1;
+                MouseMgr.isScrollUp = 0f;
+                MouseMgr.isScrollDown = 0f;
+                state.ScrollIndex = Clamp(state.ScrollIndex + dir, 0, maxScroll);
+            }
+            if (menu.selected != state.LastSelected)
+            {
+                state.LastSelected = menu.selected;
+                if (menu.selected < state.ScrollIndex)
+                    state.ScrollIndex = menu.selected;
+                else if (menu.selected >= state.ScrollIndex + visibleRows)
+                    state.ScrollIndex = menu.selected - visibleRows + 1;
+            }
+            state.ScrollIndex = Clamp(state.ScrollIndex, 0, maxScroll);
+
+            InterfaceRender.DrawRect(panel, alpha * 0.95f);
+            bool overItem = false;
+            for (int row = 0; row < visibleRows; row++)
+            {
+                int index = state.ScrollIndex + row;
+                if (index >= total) break;
+                Rectangle rowRect = new Rectangle(
+                    panel.X,
+                    panel.Y + row * (int)rowHeight,
+                    panelWidth,
+                    (int)rowHeight
                 );
-                InterfaceRender.DrawRect(panel, alpha * 0.95f);
-                for (int row = 0; row < RowsPerColumn; row++)
+                if (MouseInRect(p, rowRect))
                 {
-                    int index = column * RowsPerColumn + row;
-                    if (index >= items.Length) break;
-                    Rectangle rowRect = new Rectangle(
-                        panel.X,
-                        panel.Y + row * (int)rowHeight,
-                        panelWidth,
-                        (int)(36f * hdFactor)
-                    );
-                    if (MouseInRect(p, rowRect))
+                    overItem = true;
+                    if (menu.selected != index)
                     {
-                        overItem = true;
-                        if (menu.selected != index)
-                        {
-                            menu.selected = index;
-                            var creator = p.menuMgr.menuLevel[3] as CreateCharacter;
-                            if (creator != null) creator.needsEquipmentUpdate = true;
-                        }
-                        if (IsClick(p)) p.keyQueueAccept = true;
+                        menu.selected = index;
+                        state.LastSelected = index;
+                        var creator = p.menuMgr.menuLevel[3] as CreateCharacter;
+                        if (creator != null) creator.needsEquipmentUpdate = true;
                     }
-                    InterfaceRender.DrawRect(
-                        rowRect,
-                        alpha * (0.5f + items[index].sel * 0.5f),
-                        1
-                    );
-                    Text.DrawText(
-                        items[index].str[0],
-                        new Vector2(panel.X + 4f * hdFactor, rowRect.Y + 17f * hdFactor),
-                        new Color(1f, 1f, 1f, alpha * (items[index].sel * 0.5f + 0.5f)),
-                        0.55f * hdFactor,
-                        0
-                    );
+                    if (IsClick(p)) p.keyQueueAccept = true;
                 }
+                InterfaceRender.DrawRect(
+                    rowRect,
+                    alpha * (0.5f + items[index].sel * 0.5f),
+                    1
+                );
+                Text.DrawText(
+                    items[index].str[0],
+                    new Vector2(panel.X + 4f * hdFactor, rowRect.Y + 17f * hdFactor),
+                    new Color(1f, 1f, 1f, alpha * (items[index].sel * 0.5f + 0.5f)),
+                    0.55f * hdFactor,
+                    0
+                );
+            }
+            if (maxScroll > 0)
+            {
+                var trackX = panel.Right - Math.Max(2, (int)(4f * hdFactor));
+                var trackY = panel.Y + (int)(2f * hdFactor);
+                var trackH = height - (int)(4f * hdFactor);
+                var thumbH = Math.Max((int)(8f * hdFactor), trackH * visibleRows / total);
+                var thumbY = trackY + (trackH - thumbH) * state.ScrollIndex / maxScroll;
+                InterfaceRender.DrawRect(
+                    new Rectangle(trackX, thumbY, Math.Max(2, (int)(3f * hdFactor)), thumbH),
+                    alpha * 0.6f,
+                    1
+                );
             }
             if (IsClick(p) && !overItem)
             {
