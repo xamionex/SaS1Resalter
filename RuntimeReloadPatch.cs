@@ -178,7 +178,9 @@ namespace SaS1Resalter
 
             // Only reload at the main menu. Mid-game catalog edits would change catalog indices
             // under the player's inventory and save data.
-            if (GameStateManager.gameState != GameStateManager.GAME_STATE_MENU) return;
+            // The title menu is GAME_STATE_MENU_INTRO, GAME_STATE_MENU is reached from it through character creation.
+            var state = GameStateManager.gameState;
+            if (state != GameStateManager.GAME_STATE_MENU && state != GameStateManager.GAME_STATE_MENU_INTRO) return;
 
             if (Plugin.PendingLootReload)
             {
