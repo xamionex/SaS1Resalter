@@ -17,6 +17,9 @@ folders. SaS1Resalter looks for a matching override under:
 
 If an override is missing, the original game file is used. Game files are never replaced.
 
+- Maps: `map/data/enhanced/fortress.zax` and `map/data/classic/fortress.zax` replace the
+  game map when present. If an override map fails to load, the loader logs the error, reads the
+  game map instead and skips that file until Apply writes a new one.
 - Loot, monster, dialog, texture sheet, character and skill tree overrides use the same
   relative paths: `skilltree/data/classic/skilltree.zsx` and
   `skilltree/data/enhanced/skilltree.zsx`.
