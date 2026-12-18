@@ -19,7 +19,8 @@ If an override is missing, the original game file is used. Game files are never 
 
 - Maps: `map/data/enhanced/fortress.zax` and `map/data/classic/fortress.zax` replace the
   game map when present. If an override map fails to load, the loader logs the error, reads the
-  game map instead and skips that file until Apply writes a new one.
+  game map instead and skips that file until Apply writes a new one. Randomized maps from the
+  editor use the same files, so the loader does not read `randomizer.json`.
 - Loot, monster, dialog, texture sheet, character and skill tree overrides use the same
   relative paths: `skilltree/data/classic/skilltree.zsx` and
   `skilltree/data/enhanced/skilltree.zsx`.
@@ -156,6 +157,9 @@ If an override is missing, the original game file is used. Game files are never 
 - Loot, monster, dialog and skill tree overrides reload when the game reaches the main menu.
 - A failed catalog parse restores the previous catalog instead of leaving an empty one.
 - Upgrade rules reload immediately.
+- Map overrides are read by the game at startup and again when a save loads.
+- The manual check of skill tree hot reload did not pass. Restart the game if an applied tree does
+  not show.
 - `rules/creeditems.json`, `rules/letterscaling.json` and `rules/lootupgrades.json` reload at the
   main menu.
 - `rules/charactersheet.json`, `rules/globals.json` and `rules/hitstable.json` reload at the
