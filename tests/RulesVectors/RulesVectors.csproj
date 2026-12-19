@@ -9,11 +9,13 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="ProjectileChecks.cs" />
     <Compile Include="../../MiniJson.cs" Link="MiniJson.cs" />
     <Compile Include="../../ValueExpr.cs" Link="ValueExpr.cs" />
     <Compile Include="../../SidecarConfigLoader.cs" Link="SidecarConfigLoader.cs" />
     <Compile Include="../../RulesLibrary.cs" Link="RulesLibrary.cs" />
     <Compile Include="../../AffixRules.cs" Link="AffixRules.cs" />
     <Compile Include="../../AffixFormulas.cs" Link="AffixFormulas.cs" />
+    <Compile Include="../../ProjectileRules.cs" Link="ProjectileRules.cs" />
   </ItemGroup>
 </Project>

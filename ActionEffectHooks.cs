@@ -133,49 +133,24 @@ namespace SaS1Resalter
             }
             if (!string.IsNullOrEmpty(overrideEffect))
             {
+                // The vanilla shot is skipped, so its ammunition has to be spent here.
+                LootDef loaded;
+                int ammoSlot = AmmoSlot(c, player, out loaded);
+                if (loaded != null) SpendAmmo(c, player, ammoSlot);
                 AffixEffects.SpawnEffect(c, location, overrideEffect);
                 BowChargeState.Reset(c);
                 __result = true;
                 return false;
             }
 
-            if (player == null || player.playerInv == null) return true;
-            int slotIndex = c.update.lastAttackIdx + 1;
-            LootDef mainDef;
-            LootDef offDef;
-            if (c.GetMainhandWeapon(out mainDef) && mainDef.type == 18 && !c.GetOffhandWeapon(out offDef))
-                slotIndex = 1;
-            if (
-                slotIndex < 0
-                || c.equipment.loadout == null
-                || c.equipment.loadoutIdx < 0
-                || c.equipment.loadout.GetLength(0) <= c.equipment.loadoutIdx
-                || c.equipment.loadout.GetLength(1) <= slotIndex
-            )
-                return true;
-            var slot = c.equipment.loadout[c.equipment.loadoutIdx, slotIndex];
-            if (slot.category != 4 || slot.catalogIdx < 0 || slot.invIdx < 0) return true;
-            if (slot.invIdx >= player.playerInv.inventory.Length) return true;
-            var inv = player.playerInv.inventory[slot.invIdx];
-            if (inv == null || inv.catalogIdx < 0) return true;
-            var ammoLoots = LootCatalog.category[4].loot;
-            if (inv.catalogIdx >= ammoLoots.Length) return true;
-            var ammoDef = ammoLoots[inv.catalogIdx];
+            LootDef ammoDef;
+            int slotIndex = AmmoSlot(c, player, out ammoDef);
+            if (ammoDef == null) return true;
             var script = ActionEffectLibrary.GetItemScript(ammoDef.name);
             if (script == null) return true;
 
             int ammoFlags = AmmoFlags(ammoDef.flags);
-            if (!DebugMgr.unlimitedAmmo)
-            {
-                inv.count--;
-                if (inv.count <= 0)
-                {
-                    player.playerInv.inventory[slot.invIdx] = null;
-                    slot.invIdx = -1;
-                    slot.catalogIdx = -1;
-                    c.equipment.loadout[c.equipment.loadoutIdx, slotIndex] = slot;
-                }
-            }
+            SpendAmmo(c, player, slotIndex);
             Sound.Play3DSound(trig == 163 ? "blunder" : "bowfire", location, 0);
             try
             {
@@ -190,6 +165,47 @@ namespace SaS1Resalter
                 __result = true;
             }
             return false;
+        }
+
+        /// <summary>The loadout slot the current attack draws ammunition from. ammo is null when it uses none.</summary>
+        private static int AmmoSlot(Character c, Player player, out LootDef ammo)
+        {
+            ammo = null;
+            if (player == null || player.playerInv == null) return -1;
+            int slotIndex = c.update.lastAttackIdx + 1;
+            LootDef mainDef;
+            LootDef offDef;
+            if (c.GetMainhandWeapon(out mainDef) && mainDef.type == 18 && !c.GetOffhandWeapon(out offDef))
+                slotIndex = 1;
+            if (
+                slotIndex < 0
+                || c.equipment.loadout == null
+                || c.equipment.loadoutIdx < 0
+                || c.equipment.loadout.GetLength(0) <= c.equipment.loadoutIdx
+                || c.equipment.loadout.GetLength(1) <= slotIndex
+            )
+                return -1;
+            var slot = c.equipment.loadout[c.equipment.loadoutIdx, slotIndex];
+            if (slot.category != 4 || slot.catalogIdx < 0 || slot.invIdx < 0) return -1;
+            if (slot.invIdx >= player.playerInv.inventory.Length) return -1;
+            var inv = player.playerInv.inventory[slot.invIdx];
+            if (inv == null || inv.catalogIdx < 0) return -1;
+            var ammoLoots = LootCatalog.category[4].loot;
+            if (inv.catalogIdx < ammoLoots.Length) ammo = ammoLoots[inv.catalogIdx];
+            return slotIndex;
+        }
+
+        private static void SpendAmmo(Character c, Player player, int slotIndex)
+        {
+            if (DebugMgr.unlimitedAmmo) return;
+            var slot = c.equipment.loadout[c.equipment.loadoutIdx, slotIndex];
+            var inv = player.playerInv.inventory[slot.invIdx];
+            inv.count--;
+            if (inv.count > 0) return;
+            player.playerInv.inventory[slot.invIdx] = null;
+            slot.invIdx = -1;
+            slot.catalogIdx = -1;
+            c.equipment.loadout[c.equipment.loadoutIdx, slotIndex] = slot;
         }
 
         [HarmonyPatch(typeof(CharTrigRangedAtks), nameof(CharTrigRangedAtks.TryTrigs))]

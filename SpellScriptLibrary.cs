@@ -58,6 +58,14 @@ namespace SaS1Resalter
             return null;
         }
 
+        public static GraphScriptDef GetGraphById(string scriptId)
+        {
+            if (string.IsNullOrEmpty(_root) || string.IsNullOrEmpty(scriptId)) return null;
+            RefreshIfChanged();
+            GraphScriptDef script;
+            return _graphScripts.TryGetValue(scriptId, out script) ? script : null;
+        }
+
         public static bool HasBinding(string lootName)
         {
             if (string.IsNullOrEmpty(_root) || string.IsNullOrEmpty(lootName)) return false;

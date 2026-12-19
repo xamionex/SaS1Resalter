@@ -19,6 +19,8 @@ namespace SaS1Resalter.RulesVectors
                 failures += RunAffixVectors(args[0]);
                 failures += RunRulesLibraryChecks();
                 failures += RunFormulaChecks();
+                failures += RunItemBehaviourChecks();
+                failures += ProjectileChecks.Run(Path.Combine(Path.GetDirectoryName(args[0]), "projectiles.json"));
             }
             catch (Exception ex)
             {
@@ -27,6 +29,27 @@ namespace SaS1Resalter.RulesVectors
             }
             if (failures == 0) Console.WriteLine("RulesVectors: all checks passed");
             return failures == 0 ? 0 : 1;
+        }
+
+        private static int RunItemBehaviourChecks()
+        {
+            int failed = 0;
+            void Check(bool ok, string what)
+            {
+                if (ok) return;
+                failed++;
+                Console.WriteLine("FAIL items: " + what);
+            }
+
+            Check(AffixFormulas.ShieldStability(70f, false, 30f) == 0.7f, "stability as a percentage");
+            Check(AffixFormulas.ShieldStability(130f, false, 30f) == 1f, "percentage is capped");
+            Check(Math.Abs(AffixFormulas.ShieldStability(120f, true, 30f) - 0.8f) < 0.001f, "stability against the poise divisor");
+            Check(AffixFormulas.ShieldStability(0f, true, 0f) == 0f, "no stability");
+            Check(AffixFormulas.OneHandedRequirement(2, "never") == 1, "never one handed");
+            Check(AffixFormulas.OneHandedRequirement(1, "twohand") == 2, "one handed like two handed");
+            Check(AffixFormulas.OneHandedRequirement(0, "twohand") == 0, "unmet class stays unequippable");
+            Check(AffixFormulas.OneHandedRequirement(1, "class_sword3") == 1, "other skills are left alone");
+            return failed;
         }
 
         private static int RunAffixVectors(string path)

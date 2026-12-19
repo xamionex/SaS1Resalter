@@ -36,6 +36,12 @@ namespace SaS1Resalter
             counter.Passes++;
             return pass;
         }
+
+        /// <summary>Particle objects are pooled, so a new projectile starts from zero.</summary>
+        public static void Reset(Particle p)
+        {
+            if (p != null) Counts.Remove(p);
+        }
     }
 
     /// <summary>Active potion and enchant buffs tracked with their duration.</summary>
@@ -328,7 +334,9 @@ namespace SaS1Resalter
         public static void StickOrPierceArrow(Particle p)
         {
             if (p == null) return;
-            if (OwnerHasAffix(p, "CHANCE_PIERCING_ARROWS")) return;
+            var mode = ProjectileRuntime.Pierce(p);
+            if (mode == PierceMode.Pierce) return;
+            if (mode == PierceMode.FollowWeapon && OwnerHasAffix(p, "CHANCE_PIERCING_ARROWS")) return;
             p.aux = 2;
             p.frame = 0.5f;
         }
@@ -336,7 +344,9 @@ namespace SaS1Resalter
         public static void StickOrPierceDagger(Particle p)
         {
             if (p == null) return;
-            if (OwnerHasAffix(p, "CHANCE_PIERCING_DAGGERS")) return;
+            var mode = ProjectileRuntime.Pierce(p);
+            if (mode == PierceMode.Pierce) return;
+            if (mode == PierceMode.FollowWeapon && OwnerHasAffix(p, "CHANCE_PIERCING_DAGGERS")) return;
             p.aux = 2;
             p.frame = 0.5f;
         }
@@ -672,6 +682,12 @@ namespace SaS1Resalter
         [HarmonyPostfix]
         private static void CheckAmmoPiercePostfix(Particle p, ref bool __result)
         {
+            var mode = ProjectileRuntime.Pierce(p);
+            if (mode == PierceMode.Never)
+            {
+                __result = false;
+                return;
+            }
             if (__result || p == null || p.owner < 0) return;
             if (CharMgr.character == null || p.owner >= CharMgr.character.Length) return;
             var attacker = CharMgr.character[p.owner];

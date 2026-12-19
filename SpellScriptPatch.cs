@@ -134,13 +134,18 @@ namespace SaS1Resalter
         private readonly Random _rng = new Random(1337);
         private double _time;
 
-        public SaS1SpellHost(Character c, Vector2 location, Vector2 straj, int castInstanceId = -1, int hitTarget = -1, int ammoFlags = 10)
+        public SaS1SpellHost(Character c, Vector2 location, Vector2 straj, int castInstanceId = -1, int hitTarget = -1, int ammoFlags = 10, bool keepAim = false)
         {
             _c = c;
             _location = location;
             _castInstanceId = castInstanceId;
             _hitTarget = hitTarget;
             _ammoFlags = ammoFlags;
+            if (keepAim)
+            {
+                _straj = straj;
+                return;
+            }
             try
             {
                 _straj = c.trigs.GetSteeredSTraj(c) * new Vector2(1f, -1f);
@@ -219,6 +224,14 @@ namespace SaS1Resalter
                             _c.ID
                         );
                         return Val.Bool(true);
+                    }
+                case "spawn_custom":
+                    {
+                        var custom = ProjectileRuntime.Set.FindCustom(ArgStr(args, 0));
+                        if (custom == null) return Val.Bool(false);
+                        bool arrowLike = custom.Particle == 11 || custom.Particle == 117 || custom.Particle == 126;
+                        float factor = arrowLike ? BowChargePatch.SpeedFactor(_c) : 1f;
+                        return Val.Bool(ProjectileRuntime.Spawn(custom.Id, _c.ID, _location, _straj, factor));
                     }
                 case "spawn_effect":
                     {
@@ -582,18 +595,8 @@ namespace SaS1Resalter
 
         private static int ElementIndex(string element)
         {
-            switch ((element ?? "").ToLowerInvariant())
-            {
-                case "blunt": return 0;
-                case "slash": return 6;
-                case "poison": return 2;
-                case "fire": return 3;
-                case "lightning":
-                case "lit": return 5;
-                case "holy": return 8;
-                case "arcane": return 9;
-                default: return 3;
-            }
+            int index = ProjectileSet.ElementIndex(element);
+            return index < 0 ? 2 : index;
         }
 
         private static bool IsKnownProjectileKind(string kind)

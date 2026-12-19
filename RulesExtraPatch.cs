@@ -251,9 +251,10 @@ namespace SaS1Resalter
                                     }
                                     else
                                     {
+                                        // Armor still counts against damage when shields add to defense, only its stability does not.
                                         float armorDefense = armorBenefits
                                             ? __instance.GetDefense(0)
-                                            : 0f;
+                                            : shieldAddsDefense ? __instance.GetDefense(stat) : 0f;
                                         float shieldValue = ShieldValue(invLoot, stat, player);
                                         if (shieldAddsDefense)
                                         {
@@ -359,14 +360,14 @@ namespace SaS1Resalter
                                 var invLoot = player.playerInv.inventory[slot.invIdx];
                                 if (invLoot != null && invLoot.catalogIdx > -1)
                                 {
-                                    if (RulesAccess.IsEnhanced())
-                                        num =
-                                            LootCatalog.category[1].loot[invLoot.catalogIdx].values[0]
-                                            / 100f;
-                                    else
-                                        num = RulesAccess.GetLootValue(invLoot, 0, player) / 100f;
-                                    if (num > 1f) num = 1f;
-                                    if (num < 0f) num = 0f;
+                                    float stability = RulesAccess.IsEnhanced()
+                                        ? LootCatalog.category[1].loot[invLoot.catalogIdx].values[0]
+                                        : RulesAccess.GetLootValue(invLoot, 0, player);
+                                    num = AffixFormulas.ShieldStability(
+                                        stability,
+                                        sheet.Bool("blockRules", "ShieldAddsDefense", false),
+                                        RulesAccess.PoiseDivisor()
+                                    );
                                 }
                             }
                         }

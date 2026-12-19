@@ -85,6 +85,12 @@ namespace SaS1Resalter
             string key = Normalize(effect);
             if (key.Length == 0) return false;
             if (Builtins.TryGetValue(key, out script)) return true;
+            var custom = ProjectileRuntime.Set.FindCustom(effect);
+            if (custom != null)
+            {
+                script = Script("custom_projectile_" + key, Call("spawn_custom", Str(custom.Id)));
+                return true;
+            }
             lock (Warned)
             {
                 if (Warned.Add(key))

@@ -114,6 +114,27 @@ namespace SaS1Resalter
             return poiseCost * (multiplier * 0.5f) + baseCost;
         }
 
+        /// <summary>
+        /// Share of a blocked hit's stagger a shield absorbs. With shields adding to defense the stability is a defense value against the poise divisor, otherwise a percentage.
+        /// </summary>
+        public static float ShieldStability(float stability, bool addsDefense, float divisor)
+        {
+            if (stability <= 0f) return 0f;
+            if (addsDefense) return stability / (stability + Math.Max(0f, divisor));
+            return Clamp01(stability / 100f);
+        }
+
+        /// <summary>
+        /// Equippable result (0 no, 1 two handed only, 2 either) after an item_ext one handed requirement of "never" or "twohand".
+        /// </summary>
+        public static int OneHandedRequirement(int equippable, string requiredSkill)
+        {
+            if (equippable == 0) return 0;
+            if (string.Equals(requiredSkill, "never", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (string.Equals(requiredSkill, "twohand", StringComparison.OrdinalIgnoreCase)) return 2;
+            return equippable;
+        }
+
         private static float Clamp01(float value)
         {
             if (value < 0f) return 0f;

@@ -805,7 +805,7 @@ namespace SaS1Resalter
                     double pierce = 0.0;
                     if (ranged) pierce = AffixRules.Get(attackerTotals, "CHANCE_PIERCING_ARROWS");
                     else if (thrown) pierce = AffixRules.Get(attackerTotals, "CHANCE_PIERCING_DAGGERS");
-                    if (pierce > 0.0)
+                    if (pierce > 0.0 && ProjectileRuntime.Pierce(p) == PierceMode.FollowWeapon)
                     {
                         int pass = PierceTracker.Record(p);
                         if (pass > 0) factor *= (float)Math.Pow(pierce, pass);

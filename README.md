@@ -123,6 +123,25 @@ If an override is missing, the original game file is used. Game files are never 
   speed, Icon_1 through Icon_28 run sanctuary claim overlay effects, and weapon override affixes
   replace the ranged shot projectile. Unknown names or missing files fall back to vanilla
   spell/item behavior and log once.
+- Item behaviour (`ItemBehaviourPatch.cs`): `item_ext.json` shield fields `parryAnim` and
+  `parryTime`, and the weapon field `weaponShieldLink`, which parries with that shield while no
+  real shield is held. A weapon's `requirements.requiredSkill` of `never` keeps it two handed and
+  `twohand` lets it be held in one hand as soon as it can be held in two.
+  `items.InactiveLoadoutCostsEquipLoad` adds the other loadout's weapons to the equip load,
+  counting an item held in both once. With `blockRules.ShieldAddsDefense` and
+  `ArmorBenefitsBlock` off, armor still reduces blocked damage and shield stability counts
+  against `defenseRules.ArmorPoiseDivisor`. Weapon missile and gunblade overrides spend the
+  loaded ammunition.
+- `rules/projectiles.json` changes built in projectiles and defines custom ones. `projectiles`
+  entries match a spawned particle by owner side, particle type and spawn flags, so player and
+  enemy projectiles are separate. `speed`, `lifetime`, `size` and `damage` are multipliers,
+  `gravity` is absolute (with `base_gravity` naming the value it replaces), `element` moves all
+  damage to one element, `pierce` is `pierce` or `never` and overrides the piercing affixes, and
+  `pierce_kept` scales damage per extra target. `on_hit` and `on_expire` list `area`, `effect`,
+  `sound` and `heal` effects. `custom` entries also give `spawn_flags`, `base_speed`, `layer` and
+  `script_id` (a graph script in `spell_scripts.json`), and their names work wherever an action
+  effect name does. Changes apply to particles spawned after the file is read again. Code is in
+  `ProjectileRules.cs` and `ProjectilePatch.cs`.
 - `ValueExpr.cs` implements the shared Desalinated value expression parser and evaluator used
   by both loaders and verified against the shared JSON fixture.
 - `tests/RulesVectors` runs the affix stacking fixture and the rules library checks on net8.
@@ -175,6 +194,8 @@ The release is written to `SaS1Resalter.zip`.
 
 ## Credits
 
+- Zephyrus Greene for the Dreamers Vision demo mod. It is the Dreamers Vision preset template in
+  Resalinated, which this loader applies, with Zephyrus Greene's permission.
 - [Salt and Sanctuary: Desalinated](https://www.nexusmods.com/saltandsanctuary/mods/9) by
   ZephyrusGreene for the data format, affix and action effect reference, and the recompiled
   tools that informed this loader.
