@@ -712,6 +712,30 @@ namespace SaS1Resalter
             return p.type == 5 || p.type == 11 || p.type == 117 || p.type == 126;
         }
 
+        private static readonly string[] VariationIds =
+        {
+            "MULT_DAM_VAR_PLUS",
+            "MULT_DAM_VAR_MINUS",
+            "ADD_DAM_VAR_PLUS",
+            "ADD_DAM_VAR_MINUS",
+        };
+
+        // Percent limits up and down, then flat ones. Null when the attacker has none.
+        private static double[] Variation(Character attacker)
+        {
+            var totals = AffixValues.For(attacker);
+            if (totals.Count == 0) return null;
+            double[] limits = null;
+            for (int i = 0; i < VariationIds.Length; i++)
+            {
+                double value = AffixRules.Get(totals, VariationIds[i]);
+                if (value <= 0.0) continue;
+                if (limits == null) limits = new double[VariationIds.Length];
+                limits[i] = value;
+            }
+            return limits;
+        }
+
         [HarmonyPatch(typeof(HitDamage), nameof(HitDamage.Damage))]
         [HarmonyPrefix]
         private static bool DamagePrefix(Character c, Particle p, bool block, out float[] __state)
@@ -741,7 +765,8 @@ namespace SaS1Resalter
             }
 
             float factor = 1f;
-            if (!globals.IsEmpty && ownerIsPlayer && c.playerIdx < 0 && IsWeaponParticle(p))
+            var variation = ownerIsPlayer ? Variation(attacker) : null;
+            if (variation == null && !globals.IsEmpty && ownerIsPlayer && c.playerIdx < 0 && IsWeaponParticle(p))
             {
                 if (
                     globals.Has("damageRules", "UsePlayerWeaponVariance")
@@ -810,6 +835,20 @@ namespace SaS1Resalter
                         int pass = PierceTracker.Record(p);
                         if (pass > 0) factor *= (float)Math.Pow(pierce, pass);
                     }
+                }
+            }
+            if (variation != null && ProjectTower.hit.HitManager.hVal != null)
+            {
+                double total = 0.0;
+                foreach (float value in ProjectTower.hit.HitManager.hVal)
+                    if (value > 0f) total += value * factor;
+                if (total > 0.0)
+                {
+                    double percentRoll = RulesAccess.RandFloat(0f, 1f);
+                    double flatRoll = RulesAccess.RandFloat(0f, 1f);
+                    double percent = 1.0 - variation[1] + (variation[0] + variation[1]) * percentRoll;
+                    double flat = -variation[3] + (variation[2] + variation[3]) * flatRoll;
+                    factor *= (float)(Math.Max(0.0, total * percent + flat) / total);
                 }
             }
             if (
