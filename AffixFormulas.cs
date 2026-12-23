@@ -141,5 +141,23 @@ namespace SaS1Resalter
             if (value > 1f) return 1f;
             return value;
         }
+
+        /// <summary>The middle of a "min,max" text, or a plain number.</summary>
+        public static float RangeMiddle(object value)
+        {
+            var text = value as string;
+            if (text == null) return (float)MiniJson.Num(value, 0.0);
+            float total = 0f;
+            int count = 0;
+            foreach (var part in text.Split(','))
+            {
+                float number;
+                if (!float.TryParse(part.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out number))
+                    continue;
+                total += number;
+                count++;
+            }
+            return count == 0 ? 0f : total / count;
+        }
     }
 }

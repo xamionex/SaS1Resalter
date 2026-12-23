@@ -393,22 +393,30 @@ namespace SaS1Resalter
         )
         {
             if (c == null) return;
+            var spell = SpellAt(__instance, spellIdx);
+            if (spell == null || __result <= 0f) return;
+            var rules = SpellRules.Find(spell.name);
+            if (rules != null && rules.Focus.HasValue) __result = rules.Focus.Value;
+            __result *= SpellCostFactor(c, spell.type);
+        }
+
+        internal static float SpellCostFactor(Character c, int spellType)
+        {
             var totals = AffixValues.For(c);
-            if (totals.Count == 0) return;
+            if (totals.Count == 0) return 1f;
             double mult = AffixRules.Get(totals, "MULT_SPELL_MP_COST");
-            int spellType = SpellTypeAt(__instance, spellIdx);
             if (spellType == 1 || spellType == 3 || spellType == 5)
                 mult += AffixRules.Get(totals, "MULT_INCANT_MP_COST");
             if (spellType >= 4)
                 mult += AffixRules.Get(totals, "MULT_PRAYER_MP_COST");
-            if (mult != 0.0) __result *= Math.Max(0f, 1f + (float)mult);
+            return Math.Max(0f, 1f + (float)mult);
         }
 
-        private static int SpellTypeAt(CharEquipment equipment, int spellIdx)
+        private static LootDef SpellAt(CharEquipment equipment, int spellIdx)
         {
             try
             {
-                if (equipment == null || equipment.loadout == null) return -1;
+                if (equipment == null || equipment.loadout == null) return null;
                 int loadoutIdx = equipment.loadoutIdx;
                 int slot = spellIdx + 1;
                 if (
@@ -417,7 +425,7 @@ namespace SaS1Resalter
                     || slot < 0
                     || slot >= equipment.loadout.GetLength(1)
                 )
-                    return -1;
+                    return null;
                 var equipped = equipment.loadout[loadoutIdx, slot];
                 if (
                     equipped.catalogIdx < 0
@@ -425,13 +433,12 @@ namespace SaS1Resalter
                     || LootCatalog.category[5] == null
                     || equipped.catalogIdx >= LootCatalog.category[5].loot.Length
                 )
-                    return -1;
-                var loot = LootCatalog.category[5].loot[equipped.catalogIdx];
-                return loot != null ? loot.type : -1;
+                    return null;
+                return LootCatalog.category[5].loot[equipped.catalogIdx];
             }
             catch
             {
-                return -1;
+                return null;
             }
         }
 

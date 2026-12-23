@@ -127,11 +127,17 @@ If an override is missing, the original game file is used. Game files are never 
   `parryTime`, and the weapon field `weaponShieldLink`, which parries with that shield while no
   real shield is held. A weapon's `requirements.requiredSkill` of `never` keeps it two handed and
   `twohand` lets it be held in one hand as soon as it can be held in two.
+  Weapons with `weaponSpellDamage` use it instead of their attack to power spells. `bashDamage` and
+  `bashScaling` replace a shield's bash damage. Consumables take `consumeDepletes`, `staminaCost`,
+  `focusCost` and `affixesReplaceEffect`.
   `items.InactiveLoadoutCostsEquipLoad` adds the other loadout's weapons to the equip load,
   counting an item held in both once. With `blockRules.ShieldAddsDefense` and
   `ArmorBenefitsBlock` off, armor still reduces blocked damage and shield stability counts
   against `defenseRules.ArmorPoiseDivisor`. Weapon missile and gunblade overrides spend the
   loaded ammunition.
+- Spell costs (`SpellRulesPatch.cs`): `focus_cost`, `stamina_cost`, `balance_type` and `balance_value` in
+  `spell_defs.json` replace the game's for spells, incantations and prayers. Scripted spells pay the
+  same costs. `affixesReplaceEffect` in `item_ext.json` casts a spell with only its affixes.
 - `rules/projectiles.json` changes built in projectiles and defines custom ones. `projectiles`
   entries match a spawned particle by owner side, particle type and spawn flags, so player and
   enemy projectiles are separate. `speed`, `lifetime`, `size` and `damage` are multipliers,

@@ -22,65 +22,16 @@ namespace SaS1Resalter
     [HarmonyPatch]
     public static class SpellScriptPatch
     {
-        private static MethodInfo _getSpellCost;
-        private static MethodInfo _burnStamina;
-
-        private static void EnsureReflection()
+        /// <summary>The script bound to a spell, ready to run, or null when it keeps the game's effect.</summary>
+        internal static Action BindScript(Character c, LootDef spell, Vector2 location, Vector2 straj)
         {
-            if (_getSpellCost != null) return;
-            _getSpellCost = typeof(Character).Assembly
-                .GetType("ProjectTower.character.CharEquipment")
-                .GetMethod("GetSpellCost", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            _burnStamina = typeof(Character).Assembly
-                .GetType("ProjectTower.character.update.CharUpdate")
-                .GetMethod("BurnStamina", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        }
-
-        [HarmonyPatch(typeof(CharTrigSpells), nameof(CharTrigSpells.TryTrigs))]
-        [HarmonyPrefix]
-        private static bool TryTrigsPrefix(
-            int trig,
-            Vector2 location,
-            Vector2 straj,
-            Character c,
-            ref bool __result
-        )
-        {
-            if (trig != 16 || c == null || c.equipment == null) return true;
-            try
+            GraphScriptDef graphScript = SpellScriptLibrary.GetGraphScript(spell.name);
+            SpellScriptDef legacyScript = graphScript == null
+                ? SpellScriptLibrary.GetScript(spell.name) ?? ActionEffectLibrary.GetSpellScript(spell.name)
+                : null;
+            if (graphScript == null && legacyScript == null) return null;
+            return () =>
             {
-                int catalogIdx = c.equipment.loadout[c.equipment.loadoutIdx, c.update.lastAttackIdx + 1].catalogIdx;
-                if (catalogIdx < 0 || LootCatalog.category == null || LootCatalog.category[5].loot == null) return true;
-                if (catalogIdx >= LootCatalog.category[5].loot.Length) return true;
-                LootDef lootDef = LootCatalog.category[5].loot[catalogIdx];
-                if (lootDef == null) return true;
-                GraphScriptDef graphScript = SpellScriptLibrary.GetGraphScript(lootDef.name);
-                SpellScriptDef legacyScript = graphScript == null ? SpellScriptLibrary.GetScript(lootDef.name) : null;
-                if (graphScript == null && legacyScript == null)
-                    legacyScript = ActionEffectLibrary.GetSpellScript(lootDef.name);
-                if (graphScript == null && legacyScript == null) return true;
-
-                if (!c.stats.GetCanCast())
-                {
-                    __result = true;
-                    return false;
-                }
-
-                float cost = 0f;
-                EnsureReflection();
-                try
-                {
-                    if (_getSpellCost != null)
-                    {
-                        object value = _getSpellCost.Invoke(c.equipment, new object[] { c, c.update.lastAttackIdx });
-                        if (value is float) cost = (float)value;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Plugin.Instance.Log.LogWarning("[SpellScript] Could not read spell cost: " + ex.Message);
-                }
-
                 int castInstance = SpellEventPatch.BeginCast(c, graphScript, legacyScript);
                 var host = new SaS1SpellHost(c, location, straj, castInstance);
                 try
@@ -98,19 +49,34 @@ namespace SaS1Resalter
                     SpellEventPatch.Remove(castInstance);
                     throw;
                 }
+            };
+        }
 
-                if (cost > 0f)
+        [HarmonyPatch(typeof(CharTrigSpells), nameof(CharTrigSpells.TryTrigs))]
+        [HarmonyPrefix]
+        private static bool TryTrigsPrefix(
+            int trig,
+            Vector2 location,
+            Vector2 straj,
+            Character c,
+            ref bool __result
+        )
+        {
+            if (trig != 16 || c == null || c.equipment == null) return true;
+            try
+            {
+                var spell = SpellCast.Attack(c);
+                if (spell == null) return true;
+                var cast = SpellCast.Of(c, spell);
+                var script = BindScript(c, spell, location, straj);
+                if (script == null && !cast.ReplacesEffect) return true;
+                // The outer patch must not add the balance and affixes a second time.
+                SpellCast.Current = null;
+                if (c.stats.GetCanCast())
                 {
-                    try
-                    {
-                        if (_burnStamina != null) _burnStamina.Invoke(c.update, new object[] { cost, 0f });
-                    }
-                    catch (Exception ex)
-                    {
-                        Plugin.Instance.Log.LogWarning("[SpellScript] Could not pay spell cost: " + ex.Message);
-                    }
+                    c.trigs.torsoAngle = c.trigs.torsoGoalAngle;
+                    cast.CastReplaced(cast.Cost(), script);
                 }
-
                 __result = true;
                 return false;
             }
