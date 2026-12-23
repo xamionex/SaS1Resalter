@@ -157,6 +157,8 @@ If an override is missing, the original game file is used. Game files are never 
   weapons, armor, shields, monsters and scripts can draw custom PNG textures. Entries without
   `sprite_reference` stay script-VFX textures.
 - `textures/<name>.png` overrides a texture by name.
+- Map sheets that a preset adds to `texturesheet/data/master.zcm` load from `textures/<name>.png`. Without
+  that image their sprites are invisible and the loader logs a warning.
 - `textures/custom_items.png` provides icons for custom items. It is a 32-column atlas of 128
   pixel cells.
 - `spell_defs.json` and `spell_scripts.json` bind custom or edited spells to scripts. The cast
@@ -165,8 +167,8 @@ If an override is missing, the original game file is used. Game files are never 
   and run `hit` once per cast and enemy when a cast-owned projectile, effect or direct damage
   command hits an enemy (`hit_target()` returns that enemy id). Invalid files are logged and the
   previous valid data is kept.
-- PNG overrides and the custom atlas use the managed PNG decoder with premultiplied alpha, so
-  semi-transparent edges match the vanilla sprite batches.
+- PNG overrides and the custom atlas use the managed PNG decoder and keep straight alpha like the
+  game's own textures, so semi-transparent edges look the same as in the game.
 - The texture hook is a postfix on FNA `Texture2DReader.Read`. The vanilla read consumes the XNB
   stream first; the override then replaces the result and disposes the vanilla texture. A missing
   or invalid PNG falls back to the vanilla texture.

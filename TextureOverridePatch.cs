@@ -97,12 +97,11 @@ namespace SaS1Resalter
             for (var i = 0; i < pixels.Length; i++)
             {
                 var offset = i * 4;
-                pixels[i] = Color.FromNonPremultiplied(
-                    image.Rgba[offset],
-                    image.Rgba[offset + 1],
-                    image.Rgba[offset + 2],
-                    image.Rgba[offset + 3]
-                );
+                // The game's own textures have straight alpha, so multiplying here would darken every soft edge.
+                pixels[i].R = image.Rgba[offset];
+                pixels[i].G = image.Rgba[offset + 1];
+                pixels[i].B = image.Rgba[offset + 2];
+                pixels[i].A = image.Rgba[offset + 3];
             }
             texture.SetData(pixels);
             return texture;
