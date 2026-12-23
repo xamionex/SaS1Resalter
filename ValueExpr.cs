@@ -20,6 +20,8 @@ namespace SaS1Resalter
             "sword", "hammer", "axe", "spear", "halberd", "greatsword", "greathammer", "bow", "crossbow",
             "staff", "whip", "greataxe", "poleaxe", "flintlock", "torch", "wand", "greatscissor",
             "gunblade", "whipsword", "longsword", "chainwhip",
+            "shield", "pistol", "scissor", "greatweap", "sword_class", "berserk_class", "macefighter_class",
+            "spear_class", "whip_class", "marksman_class",
             "true", "false",
         };
 

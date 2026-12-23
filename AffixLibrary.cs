@@ -391,6 +391,7 @@ namespace SaS1Resalter
             context["wds"] = c.hpCapDmg;
             context["fat"] = c.spCapDmg;
             context["cpt"] = context["corrupt"] = player.corruption;
+            context["eqp"] = RulesAccess.GetWeightPerc(c, null);
             context["nobal"] = c.stats.GetRingFlag(34) ? 1 : 0;
             AddWeaponKeywords(context, c, player);
             context["salt"] = player.salt;
@@ -421,18 +422,38 @@ namespace SaS1Resalter
             if (equipment == null || equipment.loadout == null) return;
             int loadout = equipment.loadoutIdx;
             if (loadout < 0 || loadout >= equipment.loadout.GetLength(0)) return;
-            if (equipment.twoHanded != null && loadout < equipment.twoHanded.Length && equipment.twoHanded[loadout])
-                context["twohanded"] = 1;
-            var held = equipment.loadout[loadout, 0];
-            if (held.catalogIdx < 0)
-            {
-                context["fists"] = 1;
-                return;
-            }
             var weapons = LootCatalog.category[0].loot;
-            if (held.category != 0 || held.catalogIdx >= weapons.Length) return;
-            var weapon = weapons[held.catalogIdx];
-            if (weapon.type >= 0 && weapon.type < WeaponKinds.Length) context[WeaponKinds[weapon.type]] = 1;
+            var held = equipment.loadout[loadout, 0];
+            var weapon = held.category == 0 && held.catalogIdx > -1 && held.catalogIdx < weapons.Length ? weapons[held.catalogIdx] : null;
+            bool gripped = equipment.twoHanded != null && loadout < equipment.twoHanded.Length && equipment.twoHanded[loadout];
+            if (gripped && (weapon == null || weapon.type != 8)) context["twohanded"] = 1;
+            if (held.catalogIdx < 0) context["fists"] = 1;
+
+            // As in Desalinated, wands, pistols and crossbows count in the off hand and all other weapons in the main hand.
+            var off = equipment.loadout[loadout, 1];
+            int offIdx = off.catalogIdx - 128;
+            if (off.category == 1 && off.catalogIdx > -1) context["shield"] = 1;
+            if (off.category == 0 && offIdx > -1 && offIdx < weapons.Length)
+            {
+                int kind = weapons[offIdx].type;
+                if (kind == 16) context["wand"] = 1;
+                if (kind == 14) context["pistol"] = context["flintlock"] = 1;
+                if (kind == 9) context["crossbow"] = 1;
+                if (kind == 14 || kind == 9) context["marksman_class"] = 1;
+            }
+            if (weapon == null) return;
+            if (weapon.type >= 0 && weapon.type < WeaponKinds.Length && weapon.type != 9 && weapon.type != 14 && weapon.type != 16)
+                context[WeaponKinds[weapon.type]] = 1;
+            switch (weapon.type)
+            {
+                case 17: context["scissor"] = context["greatweap"] = context["sword_class"] = 1; break;
+                case 6: context["greatweap"] = context["sword_class"] = 1; break;
+                case 1: case 19: case 20: context["sword_class"] = 1; break;
+                case 2: case 3: context["berserk_class"] = 1; break;
+                case 7: case 12: context["greatweap"] = context["macefighter_class"] = 1; break;
+                case 4: case 5: case 13: context["spear_class"] = 1; break;
+                case 11: case 21: context["whip_class"] = 1; break;
+            }
             if (weapon.flags >= 0 && weapon.flags < WeaponElements.Length && WeaponElements[weapon.flags] != null)
                 context[WeaponElements[weapon.flags]] = 1;
             var owned = held.invIdx > -1 ? player.playerInv.inventory[held.invIdx] : null;
