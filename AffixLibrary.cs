@@ -386,6 +386,13 @@ namespace SaS1Resalter
             context["xhp"] = RulesAccess.GetHP(stats);
             context["mp"] = c.mp;
             context["sp"] = c.stamina;
+            context["xmp"] = RulesAccess.GetMP(stats);
+            context["xsp"] = context["stamina"] = RulesAccess.GetSP(stats);
+            context["wds"] = c.hpCapDmg;
+            context["fat"] = c.spCapDmg;
+            context["cpt"] = context["corrupt"] = player.corruption;
+            context["nobal"] = c.stats.GetRingFlag(34) ? 1 : 0;
+            AddWeaponKeywords(context, c, player);
             context["salt"] = player.salt;
             context["gold"] = player.gold;
             try
@@ -397,6 +404,39 @@ namespace SaS1Resalter
             {
             }
             return context;
+        }
+
+        /// <summary>Keywords by weapon type, then by the weapon's element flag.</summary>
+        private static readonly string[] WeaponKinds =
+        {
+            "dagger", "sword", "hammer", "axe", "spear", "halberd", "greatsword", "greathammer", "bow", "crossbow",
+            "staff", "whip", "greataxe", "poleaxe", "flintlock", "torch", "wand", "greatscissor", "gunblade",
+            "whipsword", "longsword", "chainwhip",
+        };
+        private static readonly string[] WeaponElements = { null, "fire", "light", "poison", null, "holy", "arcane" };
+
+        private static void AddWeaponKeywords(Dictionary<string, double> context, Character c, Player player)
+        {
+            var equipment = c.equipment;
+            if (equipment == null || equipment.loadout == null) return;
+            int loadout = equipment.loadoutIdx;
+            if (loadout < 0 || loadout >= equipment.loadout.GetLength(0)) return;
+            if (equipment.twoHanded != null && loadout < equipment.twoHanded.Length && equipment.twoHanded[loadout])
+                context["twohanded"] = 1;
+            var held = equipment.loadout[loadout, 0];
+            if (held.catalogIdx < 0)
+            {
+                context["fists"] = 1;
+                return;
+            }
+            var weapons = LootCatalog.category[0].loot;
+            if (held.category != 0 || held.catalogIdx >= weapons.Length) return;
+            var weapon = weapons[held.catalogIdx];
+            if (weapon.type >= 0 && weapon.type < WeaponKinds.Length) context[WeaponKinds[weapon.type]] = 1;
+            if (weapon.flags >= 0 && weapon.flags < WeaponElements.Length && WeaponElements[weapon.flags] != null)
+                context[WeaponElements[weapon.flags]] = 1;
+            var owned = held.invIdx > -1 ? player.playerInv.inventory[held.invIdx] : null;
+            if (owned != null) context["mainrank"] = owned.upgrade;
         }
 
         private static List<AffixRow> GatherItemAffixes(Character c)

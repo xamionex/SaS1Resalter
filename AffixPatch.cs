@@ -323,6 +323,8 @@ namespace SaS1Resalter
                 attacker.stamina = Math.Min(maxSp, attacker.stamina + spGain);
             }
             if (saltGain >= 1f) RulesAccess.AddSalt(owner, (int)Math.Round(saltGain));
+            float shift = (float)AffixRules.Get(totals, "ADD_ELEM_BAL_HIT" + suffix);
+            if (shift != 0f) RulesAccess.AddMagBalance(attacker, shift);
             double selfPoison = AffixRules.Get(totals, "ADD_PLAYER_POISON_HIT" + suffix);
             if (selfPoison > 0.0)
                 RulesAccess.SetBuff(attacker, 4, (float)selfPoison, (float)selfPoison);
