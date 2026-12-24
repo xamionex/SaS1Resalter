@@ -1,5 +1,8 @@
 # SaS1Resalter
 
+This mod moved to [sas-resalinated](https://github.com/xamionex/sas-resalinated/tree/main/mods/SaS1Resalter).
+The Resalinated editor installs and updates it. This repo is archived.
+
 Note: AI was used for writing some of the code in this mod
 
 Loader for Salt and Sanctuary catalog, shop and asset overrides written by the Resalinated
